@@ -77,6 +77,15 @@ npm run dev
 - 导出支持单频道或所有已管理频道的 JSON、JSONL、JSON 加已下载媒体的 ZIP，以及单频道仅媒体 ZIP。快照写入临时文件并原子替换。ZIP 内路径由程序生成；媒体与导出下载路径必须落在 `DATA_ROOT` 下。
 - `MEDIA_MAX_BYTES` 默认 100 MiB。历史扫描不会自动下载媒体，附件可从消息页单独创建下载任务。
 - WebSocket `/api/v1/ws` 使用管理员 Cookie 和 Origin 校验。消息事件按频道订阅，前端重连后重新通过 REST 获取状态。事件通知不会作为持久数据来源。
+- “API接口”将频道消息人工审核为独立发布快照，可归入多个分组。原消息编辑后会显示“需复审”，不会自动改写已发布内容；清除频道本地数据会同步下架其发布内容。带附件的消息须先下载并预览，才能发布。
+
+### 对外 API
+
+在“API接口 → 分组”创建固定标识（例如 `resources`），在“审核”发布内容，在“访问凭证”创建客户端并指定可读分组与外部网页的 HTTPS Origin，最后在“接口设置”启用对外接口。默认关闭。长期密钥只在创建或轮换时显示一次，须保存在外部网站服务端，不得放入网页代码、浏览器存储或 URL。
+
+外部网站服务端通过 `POST /api/v1/public/tokens` 和 `X-API-Key` 换取短期令牌，JSON 请求体示例：`{"group_slugs":["resources"],"origin":"https://example.com"}`。浏览器在 `Authorization: Bearer <token>` 头中携带令牌，请求 `GET /api/v1/public/resources`。可使用 `date_from`、`date_to`（带时区的 ISO 时间）、`type`（`text`、`image`、`video`、`document`）、`page`、`page_size`（最多 100）筛选；时间按内容发布时间，结果倒序。图片、视频和文档仅在已审核且本地文件仍存在时通过返回的 `media.download_path` 下载；该相对路径须使用管理系统的 API 根地址解析，下载请求同样需要 Bearer 头。完整示例见后台“API接口 → 接口文档”。
+
+每个客户端可独立停用、轮换密钥和指定分组；变更会撤销其浏览器令牌。默认令牌有效 10 分钟，每客户端每分钟最多 60 次请求，调用日志仅记录客户端、分组、状态码、耗时和时间，保留 30 天。后台管理接口仍使用管理员 Cookie 与 CSRF 头，外部接口不使用 Cookie。
 
 ## 安全与部署
 
@@ -89,6 +98,8 @@ Telegram 账号按手机号隔离 session：`+8613800000000` 的 session 位于 
 媒体与导出目录只能设置为 `DATA_ROOT` 下的安全相对路径。修改目录不会使已下载文件失联，因为数据库保存的是相对于 `DATA_ROOT` 的路径。删除本地数据要求输入完整 Chat ID；移出管理列表保留本地数据。
 
 默认 CORS 允许 `http://127.0.0.1:5173`。如经 HTTPS 反向代理供其他设备访问，须设置具体的 `CORS_ORIGINS`、`COOKIE_SECURE=true`，并将后端置于可信代理之后；不要直接将管理端口暴露到公网。平台设计为单进程，**不要启动多个 Uvicorn worker**，否则会产生多个 Telegram 客户端与任务执行器。
+
+对外 API 也应通过 HTTPS 反向代理访问，继续将 Uvicorn 监听限制在本机。可只转发 `/api/v1/public/` 给外部站点；如需远程管理后台，再单独配置受保护的管理入口。外部网页的 Origin 需与凭证允许列表完全一致。代理和访问日志不得记录 `X-API-Key`、`Authorization` 或请求正文。
 
 ## 测试
 

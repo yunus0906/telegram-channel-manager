@@ -1,5 +1,5 @@
 import axios, { type AxiosRequestConfig } from 'axios'
-import type { ApiError, AppSettings, AuthMe, AvailableChannel, Channel, Dashboard, Message, Page, SettingsResponse, Task, TelegramAccount, TelegramStatus } from '../types/api'
+import type { ApiAccessLog, ApiClient, ApiError, ApiGroup, ApiItem, AppSettings, AuthMe, AvailableChannel, Channel, Dashboard, Message, Page, PublicApiSettings, ReviewMessage, SettingsResponse, Task, TelegramAccount, TelegramStatus } from '../types/api'
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_BASE || '/api/v1', withCredentials: true, timeout: 30000 })
 let csrfToken = ''
@@ -61,7 +61,26 @@ export const api = {
   exportUrl: (id: string) => `${client.defaults.baseURL}/exports/${encodeURIComponent(id)}/download`,
   settings: () => get<SettingsResponse>('/settings'),
   saveSettings: (values: AppSettings) => put<SettingsResponse>('/settings', values),
+  apiGroups: () => get<ApiGroup[]>('/api/groups'),
+  createApiGroup: (body: { name: string; slug: string; description: string }) => post<ApiGroup>('/api/groups', body),
+  updateApiGroup: (id: number, body: { name: string; description: string; enabled: boolean }) => put<ApiGroup>(`/api/groups/${id}`, body),
+  reviewQueue: (params: Record<string, string | number>) => get<Page<ReviewMessage>>('/api/review', { params }),
+  reviewAction: (action: 'approve' | 'reject' | 'restore', body: { channel_id: string; message_ids: string[]; group_ids?: number[]; title?: string; summary?: string; tags?: string[] }) => post<{ approved_count?: number; updated_count?: number }>(`/api/review/${action}`, body),
+  apiItems: (params?: Record<string, string | number>) => get<Page<ApiItem>>('/api/items', { params }),
+  createApiItem: (body: ApiItemInput) => post<ApiItem>('/api/items', body),
+  updateApiItem: (id: string, body: ApiItemInput) => put<ApiItem>(`/api/items/${encodeURIComponent(id)}`, body),
+  removeApiItemGroup: (id: string, groupId: number) => del<{ ok: boolean }>(`/api/items/${encodeURIComponent(id)}/groups/${groupId}`),
+  publicApiSettings: () => get<PublicApiSettings>('/api/settings'),
+  savePublicApiSettings: (body: PublicApiSettings) => put<PublicApiSettings>('/api/settings', body),
+  apiClients: () => get<ApiClient[]>('/api/clients'),
+  createApiClient: (body: ApiClientInput) => post<ApiClient>('/api/clients', body),
+  updateApiClient: (id: string, body: ApiClientInput & { enabled: boolean }) => put<ApiClient>(`/api/clients/${encodeURIComponent(id)}`, body),
+  rotateApiClient: (id: string) => post<ApiClient>(`/api/clients/${encodeURIComponent(id)}/rotate`),
+  apiLogs: (params?: Record<string, string | number>) => get<Page<ApiAccessLog>>('/api/logs', { params }),
 }
+
+export interface ApiItemInput { title: string; summary: string; text: string; tags: string[]; links: string[]; content_time: string; group_ids: number[] }
+export interface ApiClientInput { name: string; group_ids: number[]; allowed_origins: string[] }
 
 export const getMessages = api.messages
 

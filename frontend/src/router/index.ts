@@ -15,6 +15,8 @@ const router = createRouter({
         { path: 'tasks', component: () => import('../views/TasksView.vue') },
         { path: 'exports', component: () => import('../views/ExportsView.vue') },
         { path: 'settings', component: () => import('../views/SettingsView.vue') },
+        { path: 'api', redirect: '/api/groups' },
+        { path: 'api/:section', component: () => import('../views/PublicApiView.vue') },
         { path: 'design-system', component: () => import('../views/DesignSystemView.vue') },
       ],
     },

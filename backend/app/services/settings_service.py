@@ -18,7 +18,7 @@ class SettingsService:
     async def get(self) -> SettingsOut:
         async with self.sessions() as session:
             rows = (await session.scalars(select(AppSetting))).all()
-        values = {row.key: row.value for row in rows}
+        values = {row.key: row.value for row in rows if row.key in AppSettingsSchema.model_fields}
         return SettingsOut(values=AppSettingsSchema.model_validate(values), immediate_fields=IMMEDIATE_FIELDS, next_task_fields=NEXT_TASK_FIELDS, restart_fields=RESTART_FIELDS)
 
     async def put(self, values: AppSettingsSchema) -> SettingsOut:

@@ -51,7 +51,12 @@
   background: transparent;
   flex: 1;
   padding: var(--space-4) var(--space-3);
+  overflow-y: auto;
 }
+.sidebar .el-sub-menu .el-menu { padding: 0 0 var(--space-2) var(--space-3); overflow: visible; }
+.sidebar .el-sub-menu__title { color: #b9c6d4; border-radius: var(--radius-md); }
+.sidebar .el-sub-menu__title:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.sidebar .el-sub-menu .el-menu-item { height: 38px; }
 .sidebar .el-menu-item {
   color: #b9c6d4;
   margin: var(--space-1) 0;
@@ -307,6 +312,22 @@
   font-weight: var(--weight-semibold);
 }
 
+/* API publishing workspace */
+.api-page .api-filters .el-select { min-width: 150px; }
+.api-section-nav { display: none; }
+.api-page .el-table .cell { overflow-wrap: anywhere; }
+.api-page .api-message-title { font-weight: var(--weight-semibold); overflow-wrap: anywhere; white-space: pre-wrap; }
+.api-page .api-form-panel { max-width: 560px; }
+.api-page .api-preview { max-height: 210px; overflow: auto; padding: var(--space-3); margin-bottom: var(--space-4); background: var(--color-surface-2); border: 1px solid var(--color-border); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.api-page .api-preview p { margin-bottom: var(--space-2); }
+.api-page .api-key-row { display: flex; align-items: start; gap: var(--space-3); }
+.api-page .api-key-row code { flex: 1; min-width: 0; padding: var(--space-3); background: var(--color-surface-2); border: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.api-docs { max-width: 850px; }
+.api-docs h2 { font-size: var(--text-lg); margin: var(--space-6) 0 var(--space-2); }
+.api-docs h2:first-child { margin-top: 0; }
+.api-docs p { line-height: var(--leading-relaxed); }
+.api-docs pre { padding: var(--space-4); margin: var(--space-3) 0 var(--space-5); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 .message-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -353,6 +374,7 @@ html.dark .login-page {
   .brand { padding: var(--space-5) var(--space-4); justify-content: center; }
   .brand-title, .sidebar .nav-text, .sidebar-foot { display: none; }
   .sidebar .el-menu-item { justify-content: center; padding: 0; }
+  .sidebar .el-sub-menu .el-menu-item { padding: 0 var(--space-2); justify-content: start; }
 }
 @media (max-width: 700px) {
   .app-shell { display: block; }
@@ -362,7 +384,10 @@ html.dark .login-page {
     min-height: auto;
     background-image: none;
   }
-  .sidebar .el-menu { display: flex; overflow-x: auto; padding: var(--space-2); }
+  .sidebar .el-menu { display: flex; overflow-x: auto; overflow-y: hidden; padding: var(--space-2); }
+  .sidebar .el-sub-menu .el-menu { display: block; overflow: visible; }
+  .sidebar .el-sub-menu__title { min-width: 48px; }
+  .sidebar .el-sub-menu__title .nav-text { display: inline; }
   .sidebar .el-menu-item { min-width: 48px; }
   .brand { display: none; }
   .topbar { height: 58px; padding: 0 var(--space-4); justify-content: flex-end; }
@@ -375,6 +400,9 @@ html.dark .login-page {
   .metric-value { font-size: var(--text-2xl); }
   .account-item { flex-wrap: wrap; }
   .account-actions { width: 100%; justify-content: flex-end; }
+  .api-section-nav { display: flex; gap: var(--space-2); overflow-x: auto; margin-bottom: var(--space-5); padding-bottom: var(--space-2); }
+  .api-section-nav a { white-space: nowrap; padding: var(--space-2) var(--space-3); color: var(--color-text-muted); border-bottom: 2px solid transparent; }
+  .api-section-nav a.active { color: var(--color-primary-active); border-color: var(--color-primary); font-weight: var(--weight-semibold); }
 }
 
 /* 暗色主题下侧边栏改用表面色，与页面背景拉开层次 */

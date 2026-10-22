@@ -37,3 +37,10 @@ export interface LiveEvent {
   timestamp: string | null; data: Record<string, unknown>
 }
 
+export interface ApiGroup { id: number; slug: string; name: string; description: string; enabled: boolean; item_count: number; created_at: string }
+export interface ReviewMessage { message_id: string; text: string; message_date: string; media_type: string | null; media_ready: boolean; status: 'pending' | 'approved' | 'rejected' | 'changed'; item_id: string | null }
+export interface ApiItem { id: string; title: string; summary: string; text: string; tags: string[]; links: string[]; content_time: string; type: 'text' | 'image' | 'video' | 'document'; media: { filename: string | null; mime_type: string | null; size_bytes: number | null; download_path: string | null } | null; group_ids: number[]; source_message_id: number | null; created_at: string; updated_at: string }
+export interface ApiClient { id: string; name: string; group_ids: number[]; allowed_origins: string[]; enabled: boolean; created_at: string; api_key?: string }
+export interface PublicApiSettings { enabled: boolean; token_ttl_minutes: number; rate_limit_per_minute: number; log_retention_days: number }
+export interface ApiAccessLog { id: number; client_name: string; group_slug: string | null; status_code: number; duration_ms: number; created_at: string }
+

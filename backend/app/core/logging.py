@@ -28,10 +28,9 @@ def set_log_level(level: str) -> None:
     logging.getLogger("telethon").setLevel(max(numeric, logging.INFO))
 
 
-def configure_logging(settings: Settings, level: str = "INFO") -> Path:
+def configure_logging(settings: Settings, level: str = "INFO") -> Path | None:
     """安装控制台与轮转文件两个 handler，返回日志文件路径；可重复调用。"""
     path = log_file_path(settings)
-    path.parent.mkdir(parents=True, exist_ok=True)
     root = logging.getLogger()
     formatter = logging.Formatter(LOG_FORMAT)
     if not any(isinstance(handler, logging.StreamHandler) and not isinstance(handler, logging.FileHandler)
@@ -45,8 +44,15 @@ def configure_logging(settings: Settings, level: str = "INFO") -> Path:
         handler.close()
         handler = None
     if handler is None:
-        handler = logging.handlers.RotatingFileHandler(path, maxBytes=LOG_MAX_BYTES,
-                                                       backupCount=LOG_BACKUP_COUNT, encoding="utf-8")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handler = logging.handlers.RotatingFileHandler(path, maxBytes=LOG_MAX_BYTES,
+                                                           backupCount=LOG_BACKUP_COUNT, encoding="utf-8")
+        except OSError as exc:
+            setattr(root, _FILE_HANDLER_ATTR, None)
+            root.warning("文件日志不可用，继续使用控制台日志: %s", type(exc).__name__)
+            set_log_level(level)
+            return None
         handler.setFormatter(formatter)
         setattr(root, _FILE_HANDLER_ATTR, handler)
         root.addHandler(handler)

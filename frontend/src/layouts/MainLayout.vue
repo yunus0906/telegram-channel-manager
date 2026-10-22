@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
 import { ElMessage } from 'element-plus'
-import { DataAnalysis, Collection, ChatLineSquare, List, Download, Setting, Moon, Sunny } from '@element-plus/icons-vue'
+import { DataAnalysis, Collection, ChatLineSquare, List, Download, Setting, Moon, Sunny, Connection } from '@element-plus/icons-vue'
 import { api, errorMessage } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import { useLiveStore } from '../stores/live'
@@ -26,7 +26,13 @@ const menu = [
   { path: '/exports', title: '导出与下载', icon: Download },
   { path: '/settings', title: '系统设置', icon: Setting },
 ]
-const activeMenu = () => route.path.includes('/messages') ? '/messages' : `/${route.path.split('/')[1]}`
+const apiMenu = [
+  { path: '/api/groups', title: '分组' }, { path: '/api/review', title: '审核' },
+  { path: '/api/items', title: '接口数据' }, { path: '/api/settings', title: '接口设置' },
+  { path: '/api/clients', title: '访问凭证' }, { path: '/api/logs', title: '调用日志' },
+  { path: '/api/docs', title: '接口文档' },
+]
+const activeMenu = () => route.path.startsWith('/api/') ? route.path : route.path.includes('/messages') ? '/messages' : `/${route.path.split('/')[1]}`
 
 function syncThemeState(): void {
   isDark.value = document.documentElement.classList.contains('dark')
@@ -66,10 +72,18 @@ onUnmounted(() => {
       <div class="brand">
 <span class="brand-mark">T</span><span class="brand-title">Channel Manager</span>
 </div>
-      <el-menu :default-active="activeMenu()" router>
+      <el-menu :default-active="activeMenu()" :default-openeds="['/api']" router>
         <el-menu-item v-for="item in menu" :key="item.path" :index="item.path" :aria-label="item.title" :title="item.title">
           <el-icon><component :is="item.icon" /></el-icon><span class="nav-text">{{ item.title }}</span>
         </el-menu-item>
+        <el-sub-menu index="/api">
+          <template #title>
+            <el-icon><Connection /></el-icon><span class="nav-text">API接口</span>
+          </template>
+          <el-menu-item v-for="item in apiMenu" :key="item.path" :index="item.path" :aria-label="item.title">
+            {{ item.title }}
+          </el-menu-item>
+        </el-sub-menu>
       </el-menu>
       <div class="sidebar-foot">
 本地频道管理平台
@@ -88,7 +102,7 @@ Telegram {{ telegram?.authorized ? '已授权' : '未连接' }}
 实时 {{ connected ? '在线' : '离线' }}
 </el-tag>
           <el-tooltip :content="isDark ? '切换到浅色' : '切换到深色'" placement="bottom">
-            <el-button circle :icon="isDark ? Sunny : Moon" @click="toggleTheme" aria-label="切换主题" />
+            <el-button circle :icon="isDark ? Sunny : Moon" aria-label="切换主题" @click="toggleTheme" />
           </el-tooltip>
           <el-button link @click="logout">
 退出管理
