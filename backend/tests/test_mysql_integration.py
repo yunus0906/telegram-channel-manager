@@ -41,7 +41,7 @@ async def test_mysql_migration_sync_auth_utc_and_export(tmp_path):
         await asyncio.to_thread(db.migrate)
         async with db.engine.connect() as connection:
             assert (await connection.execute(text("SELECT @@session.time_zone"))).scalar() == "+00:00"
-            assert (await connection.execute(text("SELECT version_num FROM alembic_version"))).scalar() == "0001_initial"
+            assert (await connection.execute(text("SELECT version_num FROM alembic_version"))).scalar() == "0002_public_api"
 
         chat_id = -100_000_000_000 - (uuid4().int % 1_000_000_000)
         task_id = str(uuid4())

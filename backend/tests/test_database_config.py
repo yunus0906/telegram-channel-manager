@@ -56,4 +56,4 @@ def test_alembic_uses_selected_settings_instead_of_ini_url(tmp_path: Path) -> No
     command.upgrade(config, "head")
     with create_engine(f"sqlite:///{database.as_posix()}").connect() as connection:
         assert "messages" in inspect(connection).get_table_names()
-        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0001_initial"
+        assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar() == "0002_public_api"

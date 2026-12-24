@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
@@ -6,7 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.db.models import Channel, Message, SyncEvent, SyncTask, utcnow, as_utc
+from app.db.models import Channel, MediaFile, Message, SyncEvent, SyncTask, utcnow, as_utc
 
 
 BUSINESS_FIELDS = ("text", "edit_date", "media_type", "reply_to_message_id")
@@ -43,7 +44,8 @@ class MessageStore:
         self._locks: dict[int, asyncio.Lock] = {}
 
     async def save_batch(
-        self, channel_id: int, messages: Sequence[Any], *, task_id: str | None = None, cursor: int | None = None
+        self, channel_id: int, messages: Sequence[Any], *, task_id: str | None = None, cursor: int | None = None,
+        auto_media: bool = False,
     ) -> list[dict[str, Any]]:
         if not messages:
             return []
@@ -55,6 +57,13 @@ class MessageStore:
                     channel = await session.get(Channel, channel_id)
                     if channel is None:
                         raise ValueError("频道不存在")
+                    active_media_ids: set[int] = set()
+                    if auto_media:
+                        media_tasks = (await session.scalars(select(SyncTask).where(
+                            SyncTask.channel_id == channel_id, SyncTask.task_type == "media",
+                            SyncTask.status.in_(("pending", "running", "paused")),
+                        ))).all()
+                        active_media_ids = {int(task.options["message_id"]) for task in media_tasks if task.options.get("message_id")}
                     for source in messages:
                         telegram_id = int(source.id)
                         row = await session.scalar(select(Message).where(
@@ -80,6 +89,18 @@ class MessageStore:
                             )
                             session.add(row)
                             change = "message.new"
+                            if auto_media and data["media_type"] in {"photo", "video", "document"} and telegram_id not in active_media_ids:
+                                media = await session.scalar(select(MediaFile).where(
+                                    MediaFile.channel_id == channel_id, MediaFile.telegram_message_id == telegram_id,
+                                ))
+                                if media is None or media.status != "completed":
+                                    if media is None:
+                                        session.add(MediaFile(channel_id=channel_id, telegram_message_id=telegram_id, status="pending"))
+                                    else:
+                                        media.status = "pending"
+                                    session.add(SyncTask(id=str(uuid.uuid4()), channel_id=channel_id, task_type="media",
+                                                         status="pending", options={"message_id": str(telegram_id), "auto": True}))
+                                    active_media_ids.add(telegram_id)
                         else:
                             old = {field: getattr(row, field) for field in BUSINESS_FIELDS}
                             if message_changed(old, data):

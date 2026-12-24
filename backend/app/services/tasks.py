@@ -28,7 +28,9 @@ class TaskService:
                     SyncTask.task_type == task_type, SyncTask.channel_id == channel_id, SyncTask.status.in_(ACTIVE)
                 ))).all()
                 for row in rows:
-                    if task_type in {"history", "reconcile"} or row.options == options:
+                    if (task_type in {"history", "reconcile"} or row.options == options or
+                            (task_type == "media" and row.options.get("message_id") is not None and
+                             str(row.options["message_id"]) == str(options.get("message_id")))):
                         return row, False
                 task = SyncTask(id=str(uuid.uuid4()), channel_id=channel_id, task_type=task_type, status="pending", options=options)
                 session.add(task)

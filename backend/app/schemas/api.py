@@ -150,6 +150,8 @@ class AppSettingsSchema(BaseModel):
     history_batch_size: int = Field(default=100, ge=10, le=500)
     history_batch_interval_seconds: float = Field(default=0.3, ge=0, le=60)
     media_download_enabled: bool = True
+    media_auto_download_enabled: bool = False
+    media_auto_download_interval_seconds: int = Field(default=30, ge=5, le=3600)
     media_save_directory: str = "media"
     export_directory: str = "exports"
     default_export_format: Literal["json", "jsonl", "zip"] = "json"

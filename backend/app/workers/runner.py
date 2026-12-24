@@ -40,6 +40,8 @@ class TaskRunner:
         self._last_reconcile = 0.0
         self._last_flush = 0.0
         self._last_connect_attempt = time.monotonic()
+        self._media_lock = asyncio.Lock()
+        self._last_media_finished = 0.0
 
     async def start(self) -> None:
         await self.tasks.recover_running()
@@ -203,7 +205,8 @@ class TaskRunner:
             if not batch:
                 break
             cursor = min(item.id for item in batch)
-            events = await self.store.save_batch(task.channel_id, batch, task_id=task_id, cursor=cursor)
+            events = await self.store.save_batch(task.channel_id, batch, task_id=task_id, cursor=cursor,
+                                                 auto_media=values.media_download_enabled and values.media_auto_download_enabled)
             for event in events:
                 await self.hub.publish(event)
             current = await self.tasks.get(task_id)
@@ -229,8 +232,28 @@ class TaskRunner:
             channel = await session.get(Channel, task.channel_id)
             if channel is None or not channel.is_managed:
                 raise AppError(404, "channel_not_found", "频道不存在")
-        await self.media.set_status(channel.id, int(task.options["message_id"]), "running")
-        await self.media.download(channel, int(task.options["message_id"]))
+        message_id = int(task.options["message_id"])
+        async with self._media_lock:
+            retries = 0
+            while True:
+                values = (await self.settings.get()).values
+                remaining = self._last_media_finished + values.media_auto_download_interval_seconds - time.monotonic()
+                if self._last_media_finished and remaining > 0:
+                    await asyncio.sleep(remaining)
+                await self.media.set_status(channel.id, message_id, "running")
+                try:
+                    await self.media.download(channel, message_id)
+                    break
+                except FloodWaitError as exc:
+                    retries += 1
+                    if retries > 5:
+                        raise
+                    await self._record_retry(task_id)
+                    logger.warning("Telegram 媒体下载限流等待 task=%s channel=%s retry=%s", task_id,
+                                   channel.telegram_chat_id, retries)
+                    await asyncio.sleep(max(1, exc.seconds))
+                finally:
+                    self._last_media_finished = time.monotonic()
         async with self.sessions() as session:
             row = await session.get(SyncTask, task_id)
             row.processed_count = 1
@@ -267,10 +290,12 @@ class TaskRunner:
             if channel is None or not channel.live_listener_enabled:
                 return
             channel_id = channel.id
-        if not (await self.settings.get()).values.realtime_enabled:
+        values = (await self.settings.get()).values
+        if not values.realtime_enabled:
             return
         try:
-            emitted = await self.store.save_batch(channel_id, [message])
+            emitted = await self.store.save_batch(channel_id, [message],
+                                                  auto_media=values.media_download_enabled and values.media_auto_download_enabled)
             for event in emitted:
                 await self.hub.publish(event)
         except Exception as exc:

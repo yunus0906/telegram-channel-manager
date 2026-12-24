@@ -52,6 +52,29 @@ def test_configure_logging_rebinds_when_data_root_changes(tmp_path) -> None:
         root.setLevel(original_level)
 
 
+def test_configure_logging_keeps_console_when_file_is_not_writable(tmp_path, monkeypatch) -> None:
+    root = logging.getLogger()
+    before = list(root.handlers)
+    original_level = root.level
+
+    def fail_file_handler(*_args, **_kwargs):
+        raise PermissionError("log file is not writable")
+
+    monkeypatch.setattr(app_logging.logging.handlers, "RotatingFileHandler", fail_file_handler)
+    try:
+        result = configure_logging(_settings(tmp_path), "INFO")
+        logging.getLogger("app.test").info("console fallback active")
+        assert result is None
+        assert any(isinstance(handler, logging.StreamHandler) and
+                   not isinstance(handler, logging.FileHandler) for handler in root.handlers)
+    finally:
+        for handler in [item for item in root.handlers if item not in before]:
+            root.removeHandler(handler)
+            handler.close()
+        setattr(root, app_logging._FILE_HANDLER_ATTR, None)
+        root.setLevel(original_level)
+
+
 def test_telethon_logger_minimum_is_info() -> None:
     root = logging.getLogger()
     original_level = root.level

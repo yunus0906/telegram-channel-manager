@@ -39,6 +39,29 @@ async def test_admin_auth_and_offline_private_channel_listing(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_startup_database_failure_is_reported_without_exception_text(tmp_path, monkeypatch, capsys):
+    settings = Settings(
+        _env_file=None, data_root=tmp_path,
+        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'startup-error.db').as_posix()}",
+        admin_password_hash=PasswordHasher().hash("admin password"),
+        session_secret="startup-test-session-secret",
+    )
+    app = create_app(settings)
+
+    def fail_migration():
+        raise RuntimeError("private value must not be logged")
+
+    monkeypatch.setattr(app.state.db, "migrate", fail_migration)
+    with pytest.raises(RuntimeError):
+        async with app.router.lifespan_context(app):
+            pass
+    error_output = capsys.readouterr().err
+    assert "startup_stage=database migration/connection" in error_output
+    assert "RuntimeError" in error_output
+    assert "private value must not be logged" not in error_output
+
+
+@pytest.mark.asyncio
 async def test_telegram_login_failure_surfaces_reason_and_detail(tmp_path, monkeypatch):
     settings = Settings(
         _env_file=None,
