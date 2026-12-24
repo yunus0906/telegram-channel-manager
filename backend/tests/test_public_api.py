@@ -2,22 +2,14 @@ from datetime import datetime, timezone
 from hashlib import sha256
 
 import pytest
-from argon2 import PasswordHasher
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import Settings
 from app.db.models import Channel, Message
 from app.main import create_app
 
 
 @pytest.mark.asyncio
-async def test_reviewed_items_require_group_scoped_credentials(tmp_path):
-    settings = Settings(
-        _env_file=None, data_root=tmp_path,
-        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'publish.db').as_posix()}",
-        admin_password_hash=PasswordHasher().hash("admin password"),
-        session_secret="long-random-test-session-secret",
-    )
+async def test_reviewed_items_require_group_scoped_credentials(settings):
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with app.state.db.sessions() as session:
@@ -172,12 +164,8 @@ async def test_reviewed_items_require_group_scoped_credentials(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_media_requires_download_and_purge_unpublishes(tmp_path):
+async def test_media_requires_download_and_purge_unpublishes(settings, tmp_path):
     from app.db.models import MediaFile
-    settings = Settings(_env_file=None, data_root=tmp_path,
-                        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'media-publish.db').as_posix()}",
-                        admin_password_hash=PasswordHasher().hash("admin password"),
-                        session_secret="long-random-test-session-secret")
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with app.state.db.sessions() as session:

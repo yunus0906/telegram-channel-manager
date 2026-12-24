@@ -1,8 +1,6 @@
 import pytest
-from argon2 import PasswordHasher
 from httpx import ASGITransport, AsyncClient
 
-from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.models import Channel, MediaFile, Message, SyncTask
 from datetime import datetime, timezone
@@ -11,13 +9,7 @@ from app.schemas.api import AppSettingsSchema
 
 
 @pytest.mark.asyncio
-async def test_admin_auth_and_offline_private_channel_listing(tmp_path):
-    settings = Settings(
-        data_root=tmp_path,
-        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'api.db').as_posix()}",
-        admin_password_hash=PasswordHasher().hash("admin password"),
-        session_secret="long-random-test-session-secret",
-    )
+async def test_admin_auth_and_offline_private_channel_listing(settings):
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with app.state.db.sessions() as session:
@@ -39,13 +31,7 @@ async def test_admin_auth_and_offline_private_channel_listing(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_startup_database_failure_is_reported_without_exception_text(tmp_path, monkeypatch, capsys):
-    settings = Settings(
-        _env_file=None, data_root=tmp_path,
-        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'startup-error.db').as_posix()}",
-        admin_password_hash=PasswordHasher().hash("admin password"),
-        session_secret="startup-test-session-secret",
-    )
+async def test_startup_database_failure_is_reported_without_exception_text(settings, monkeypatch, capsys):
     app = create_app(settings)
 
     def fail_migration():
@@ -62,14 +48,7 @@ async def test_startup_database_failure_is_reported_without_exception_text(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_telegram_login_failure_surfaces_reason_and_detail(tmp_path, monkeypatch):
-    settings = Settings(
-        _env_file=None,
-        data_root=tmp_path,
-        database_url=f"sqlite+aiosqlite:///{(tmp_path / 'login-error.db').as_posix()}",
-        admin_password_hash=PasswordHasher().hash("admin password"),
-        session_secret="long-random-test-session-secret",
-    )
+async def test_telegram_login_failure_surfaces_reason_and_detail(settings, monkeypatch):
     app = create_app(settings)
 
     async def fail_login(_phone: str):
@@ -93,9 +72,7 @@ async def test_telegram_login_failure_surfaces_reason_and_detail(tmp_path, monke
 
 
 @pytest.mark.asyncio
-async def test_purge_removes_saved_media_and_prior_export_files(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'purge.db').as_posix()}",
-                        admin_password_hash=PasswordHasher().hash("admin password"), session_secret="long-random-test-session-secret")
+async def test_purge_removes_saved_media_and_prior_export_files(settings, tmp_path):
     app = create_app(settings)
     media_path = tmp_path / "old-media" / "-100123" / "1.bin"
     export_path = tmp_path / "old-exports" / "old.json"
@@ -121,9 +98,7 @@ async def test_purge_removes_saved_media_and_prior_export_files(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_message_list_reports_media_failure_state(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'media.db').as_posix()}",
-                        admin_password_hash=PasswordHasher().hash("admin password"), session_secret="long-random-test-session-secret")
+async def test_message_list_reports_media_failure_state(settings):
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with app.state.db.sessions() as session:
@@ -140,9 +115,7 @@ async def test_message_list_reports_media_failure_state(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_message_date_filter_normalizes_offset_to_utc(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'dates.db').as_posix()}",
-                        admin_password_hash=PasswordHasher().hash("admin password"), session_secret="long-random-test-session-secret")
+async def test_message_date_filter_normalizes_offset_to_utc(settings):
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with app.state.db.sessions() as session:
@@ -162,9 +135,7 @@ async def test_message_date_filter_normalizes_offset_to_utc(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_export_date_range_accepts_mixed_naive_and_offset_times(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'range.db').as_posix()}",
-                        admin_password_hash=PasswordHasher().hash("admin password"), session_secret="long-random-test-session-secret")
+async def test_export_date_range_accepts_mixed_naive_and_offset_times(settings):
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:

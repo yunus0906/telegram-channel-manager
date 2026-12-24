@@ -6,7 +6,6 @@ import pytest
 from sqlalchemy import func, select
 from telethon.errors import FloodWaitError
 
-from app.core.config import Settings
 from app.db.models import AppSetting, Base, Channel, MediaFile, Message, SyncTask
 from app.schemas.api import AppSettingsSchema
 from app.db.session import Database
@@ -51,8 +50,7 @@ class FakeTelegram:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cursor,expected,fail_once", [(3, 2, False), (None, 4, True)])
-async def test_history_resumes_from_cursor_and_obeys_flood_wait(tmp_path, cursor, expected, fail_once):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'runner.db').as_posix()}")
+async def test_history_resumes_from_cursor_and_obeys_flood_wait(settings, cursor, expected, fail_once):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -81,11 +79,10 @@ async def test_history_resumes_from_cursor_and_obeys_flood_wait(tmp_path, cursor
 
 
 @pytest.mark.asyncio
-async def test_repeated_flood_wait_has_retry_limit(tmp_path, monkeypatch):
+async def test_repeated_flood_wait_has_retry_limit(settings, monkeypatch):
     async def no_wait(_seconds):
         return None
     monkeypatch.setattr(asyncio, "sleep", no_wait)
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'flood.db').as_posix()}")
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -125,8 +122,7 @@ def test_media_auto_download_interval_must_be_at_least_five_seconds():
 
 
 @pytest.mark.asyncio
-async def test_auto_media_queue_only_includes_new_supported_media_once(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'auto-media.db').as_posix()}")
+async def test_auto_media_queue_only_includes_new_supported_media_once(settings):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -158,8 +154,7 @@ async def test_auto_media_queue_only_includes_new_supported_media_once(tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_auto_media_does_not_backfill_existing_messages(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'no-backfill.db').as_posix()}")
+async def test_auto_media_does_not_backfill_existing_messages(settings):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -179,8 +174,7 @@ async def test_auto_media_does_not_backfill_existing_messages(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_auto_media_skips_already_completed_media(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'completed-media.db').as_posix()}")
+async def test_auto_media_skips_already_completed_media(settings):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -201,8 +195,7 @@ async def test_auto_media_skips_already_completed_media(tmp_path):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("enabled,expected", [(False, 0), (True, 1)])
-async def test_history_queues_media_only_when_auto_download_enabled(tmp_path, enabled, expected):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'history-media.db').as_posix()}")
+async def test_history_queues_media_only_when_auto_download_enabled(settings, enabled, expected):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -234,8 +227,7 @@ async def test_history_queues_media_only_when_auto_download_enabled(tmp_path, en
 
 
 @pytest.mark.asyncio
-async def test_media_flood_wait_retries_without_failing_task(tmp_path, monkeypatch):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'media-flood.db').as_posix()}")
+async def test_media_flood_wait_retries_without_failing_task(settings, monkeypatch):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -280,8 +272,7 @@ async def test_media_flood_wait_retries_without_failing_task(tmp_path, monkeypat
 
 
 @pytest.mark.asyncio
-async def test_media_downloads_are_serialized_with_configured_spacing(tmp_path, monkeypatch):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'media-spacing.db').as_posix()}")
+async def test_media_downloads_are_serialized_with_configured_spacing(settings, monkeypatch):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

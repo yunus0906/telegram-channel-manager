@@ -1,6 +1,5 @@
 import pytest
 
-from app.core.config import Settings
 from app.db.models import Base, Channel, SyncTask
 from app.db.session import Database
 from app.services.tasks import TaskService
@@ -8,8 +7,8 @@ from app.core.errors import AppError
 
 
 @pytest.mark.asyncio
-async def test_duplicate_active_sync_returns_same_task_and_restart_resumes(tmp_path):
-    db = Database(Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'tasks.db').as_posix()}"))
+async def test_duplicate_active_sync_returns_same_task_and_restart_resumes(settings):
+    db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with db.sessions() as session:
@@ -34,8 +33,8 @@ async def test_duplicate_active_sync_returns_same_task_and_restart_resumes(tmp_p
 
 
 @pytest.mark.asyncio
-async def test_running_export_cannot_claim_to_pause(tmp_path):
-    db = Database(Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'tasks.db').as_posix()}"))
+async def test_running_export_cannot_claim_to_pause(settings):
+    db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with db.sessions() as session:

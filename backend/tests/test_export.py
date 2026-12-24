@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.core.config import Settings
 from app.db.models import Base, Channel, MediaFile, Message, SyncEvent, SyncTask
 from app.db.session import Database
 from app.services.export_service import ExportService
@@ -12,8 +11,7 @@ from app.services.settings_service import SettingsService
 
 
 @pytest.mark.asyncio
-async def test_snapshot_and_jsonl_are_parseable_and_zip_paths_are_safe(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'export.db').as_posix()}")
+async def test_snapshot_and_jsonl_are_parseable_and_zip_paths_are_safe(settings):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -43,8 +41,7 @@ async def test_snapshot_and_jsonl_are_parseable_and_zip_paths_are_safe(tmp_path)
 
 
 @pytest.mark.asyncio
-async def test_media_only_zip_contains_downloaded_media_without_json(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'mediazip.db').as_posix()}")
+async def test_media_only_zip_contains_downloaded_media_without_json(settings, tmp_path):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -67,8 +64,7 @@ async def test_media_only_zip_contains_downloaded_media_without_json(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_export_date_filter_normalizes_offset_to_utc(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'dates.db').as_posix()}")
+async def test_export_date_filter_normalizes_offset_to_utc(settings):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

@@ -4,15 +4,14 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy import func, select
 
-from app.core.config import Settings
 from app.db.models import Base, Channel, Message, SyncEvent, SyncTask
 from app.db.session import Database
 from app.services.message_store import MessageStore
 
 
 @pytest.mark.asyncio
-async def test_repeated_message_updates_without_duplicate_event(tmp_path):
-    db = Database(Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"))
+async def test_repeated_message_updates_without_duplicate_event(settings):
+    db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with db.sessions() as session:
@@ -36,8 +35,8 @@ async def test_repeated_message_updates_without_duplicate_event(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_cursor_commits_with_messages(tmp_path):
-    db = Database(Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"))
+async def test_cursor_commits_with_messages(settings):
+    db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with db.sessions() as session:
@@ -60,8 +59,8 @@ async def test_cursor_commits_with_messages(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_message_dates_are_stored_as_utc(tmp_path):
-    db = Database(Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'utc.db').as_posix()}"))
+async def test_message_dates_are_stored_as_utc(settings):
+    db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with db.sessions() as session:

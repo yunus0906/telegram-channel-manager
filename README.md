@@ -1,13 +1,13 @@
 # Telegram Channel Manager
 
-本地部署的 Telegram 频道管理与内容同步平台。它只使用当前已授权账号能够访问的频道；频道和消息的业务事实保存在 SQLite 或 MySQL，网页关闭后后台任务继续运行。前端为中文 Vue 3 管理界面，后端为 FastAPI、Telethon 1.x 和单进程持久任务执行器。
+本地部署的 Telegram 频道管理与内容同步平台。它只使用当前已授权账号能够访问的频道；频道和消息的业务事实保存在 MySQL 8.0+ 数据库，网页关闭后后台任务继续运行。前端为中文 Vue 3 管理界面，后端为 FastAPI、Telethon 1.x 和单进程持久任务执行器。
 
 ## 运行环境
 
 - Python 3.11 或 3.12；本项目在 Python 3.12.4 下开发。
 - Node.js 20.19+ 或 22.12+；本项目在 Node.js 24 下开发。
 - 默认仅监听 `127.0.0.1`，不需要 Docker。
-- 数据库默认使用 SQLite；MySQL 模式支持 MySQL 8.0+，数据库须预先创建。
+- 数据库使用 MySQL 8.0+，数据库须预先创建（`utf8mb4`）。
 - Telegram `TG_API_ID`、`TG_API_HASH` 和能够访问目标频道的用户账号。没有它们时，仍可浏览及导出数据库里已有的内容。
 
 ## 首次配置
@@ -25,15 +25,11 @@ uv sync --frozen --extra test --python 3.12
 
 如果没有 `uv`，可在 `backend` 目录运行 `python -m venv .venv`，再用虚拟环境的 Python 执行 `-m pip install -r requirements.txt`。`pyproject.toml` 声明兼容范围，`uv.lock` 锁定本次安装解析出的版本；`requirements.txt` 提供 pip 入口。
 
-### 数据库选择
+### 数据库配置
 
-默认 `DB_TYPE=sqlite`，数据库文件为 `DATA_ROOT/manager.sqlite3`。需要其他 SQLite 文件时可设置 `DATABASE_URL=sqlite+aiosqlite:///绝对路径`；留空使用默认位置。
-
-使用 MySQL 时，先在 MySQL 8.0+ 创建一个使用 `utf8mb4` 的空数据库，并给应用账号授予该库的建表、修改表、索引和读写权限，然后在 `backend/.env` 中设置：
+先在 MySQL 8.0+ 创建一个使用 `utf8mb4` 的空数据库，并给应用账号授予该库的建表、修改表、索引和读写权限，然后在 `backend/.env` 中设置：
 
 ```dotenv
-DB_TYPE=mysql
-DATABASE_URL=
 MYSQL_HOST=127.0.0.1
 MYSQL_PORT=3306
 MYSQL_USER=manager
@@ -41,7 +37,7 @@ MYSQL_PASSWORD=填写数据库密码
 MYSQL_DATABASE=manager
 ```
 
-MySQL 模式下 `MYSQL_HOST`、`MYSQL_USER`、`MYSQL_PASSWORD` 和 `MYSQL_DATABASE` 必须填写，`DATABASE_URL` 必须留空。应用使用 `utf8mb4` 和 UTC 会话时区；启动时在所选数据库执行 Alembic `upgrade head`。也可在 `backend` 目录手动运行 `& .\.venv\Scripts\python.exe -m alembic upgrade head`，该命令读取同一份 `.env`。连接失败时启动报错，不会切换回 SQLite。切换数据库不复制数据；原 SQLite 文件保留，MySQL 从空库开始。
+`MYSQL_HOST`、`MYSQL_USER`、`MYSQL_PASSWORD` 和 `MYSQL_DATABASE` 均为必填项。应用使用 `utf8mb4` 和 UTC 会话时区；启动时在所选数据库执行 Alembic `upgrade head`。也可在 `backend` 目录手动运行 `& .\.venv\Scripts\python.exe -m alembic upgrade head`，该命令读取同一份 `.env`。连接失败时后端直接启动失败。
 
 ## 启动
 
@@ -114,12 +110,12 @@ npm run lint
 npm test
 ```
 
-默认自动化测试使用临时 SQLite 和模拟 Telegram 客户端，覆盖认证、频道离线读取、同步游标、去重、编辑、FloodWait、导出格式与文件路径。真实账号仍需按以下步骤人工验收：填入 Telegram 凭证，完成验证码及可能的两步验证；发现并添加一个有权访问的频道；启动历史同步并观察任务；启用监听后确认新消息与编辑；断网重启后执行校准；按需下载附件并检查 JSON/JSONL/ZIP。
+后端自动化测试需要可用的 MySQL 8.0+ 测试库和模拟 Telegram 客户端，覆盖认证、频道离线读取、同步游标、去重、编辑、FloodWait、导出格式与文件路径。测试会为每个用例清空专用测试库中的表，不会使用 `MYSQL_DATABASE` 指向的业务库。
 
-MySQL 集成测试需要专用测试库。设置环境变量 `TCM_TEST_MYSQL_URL=mysql+aiomysql://用户:URL编码后的密码@主机:3306/tcm_test_名称` 后运行后端 `pytest`；测试只接受 `tcm_test` 或 `tcm_test_` 开头的库名，并验证迁移、同步、认证、UTC 时间和导出。未设置时该测试跳过。
+默认复用 `backend/.env` 的 MySQL 连接信息，并在同一实例上使用（必要时自动创建）`tcm_test` 数据库；也可以设置 `TCM_TEST_MYSQL_URL=mysql+aiomysql://用户:URL编码后的密码@主机:3306/tcm_test_名称` 指定专用测试库。测试库名必须为 `tcm_test` 或以 `tcm_test_` 开头，否则测试拒绝执行。真实账号仍需按以下步骤人工验收：填入 Telegram 凭证，完成验证码及可能的两步验证；发现并添加一个有权访问的频道；启动历史同步并观察任务；启用监听后确认新消息与编辑；断网重启后执行校准；按需下载附件并检查 JSON/JSONL/ZIP。
 
 ## 备份、恢复和限制
 
-备份前停止后端。SQLite 模式下复制整个 `backend/data`（或自定义 `DATA_ROOT`），包括数据库、session、媒体和导出文件。MySQL 模式下分别备份 MySQL 数据库和 `DATA_ROOT` 中的 session、媒体与导出文件。恢复时停止后端，恢复所选数据库及文件，检查文件权限，再启动后端；Alembic 会升级旧数据库。不要把备份或 session 提交到 Git。
+备份前停止后端。分别备份 MySQL 数据库和 `DATA_ROOT` 中的 session、媒体与导出文件。恢复时停止后端，恢复数据库及文件，检查文件权限，再启动后端；Alembic 会升级旧数据库。不要把备份或 session 提交到 Git。
 
 当前实现不会把 Telegram 端已删除的消息自动从本地档案删除；历史校准用于补漏和更新编辑内容。完整端到端 Telegram 登录、实时事件与下载需要实际凭证及可访问频道才能验证。项目仍采用单后端进程，不支持多个实例共享同一 Telegram session 或任务执行器。

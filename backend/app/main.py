@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 def _startup_failure_message(stage: str, exc: Exception, settings: Settings) -> str:
     guidance = {
-        "database migration/connection": "检查 DB_TYPE、数据库服务、连接地址、目标库及迁移权限。",
+        "database migration/connection": "检查 MySQL 服务、MYSQL_* 连接配置、目标库及迁移权限。",
         "application settings": "检查数据库 app_settings 表及当前配置。",
         "background task runner": "检查数据库连接和后台任务配置。",
     }.get(stage, "检查后端启动配置。")

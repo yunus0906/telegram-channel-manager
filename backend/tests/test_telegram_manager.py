@@ -73,7 +73,10 @@ def install_fake_client(monkeypatch, *, error=None, authorized=False, me=None):
 
 
 def build_settings(tmp_path, **overrides) -> Settings:
-    return Settings(_env_file=None, data_root=tmp_path, tg_api_id=1, tg_api_hash="test", **overrides)
+    return Settings(
+        _env_file=None, data_root=tmp_path, tg_api_id=1, tg_api_hash="test",
+        mysql_user="test", mysql_password="test", mysql_database="test", **overrides,
+    )
 
 
 def legacy_session(tmp_path) -> None:
@@ -181,7 +184,10 @@ async def test_telegram_client_uses_configured_http_proxy(tmp_path, monkeypatch)
                                        "http://127.0.0.1", "http://127.0.0.1:10809/path"])
 def test_invalid_telegram_proxy_url_is_rejected(proxy_url):
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, tg_proxy_url=proxy_url)
+        Settings(
+            _env_file=None, tg_proxy_url=proxy_url,
+            mysql_user="test", mysql_password="test", mysql_database="test",
+        )
 
 
 # --------------------------------------------------------------------- 多账号 session

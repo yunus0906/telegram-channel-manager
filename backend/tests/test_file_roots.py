@@ -2,7 +2,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.core.config import Settings
 from app.db.models import Base, Channel, MediaFile, Message, SyncTask
 from app.db.session import Database
 from app.services.export_service import ExportService
@@ -13,8 +12,7 @@ from app.websocket.hub import EventHub
 
 
 @pytest.mark.asyncio
-async def test_saved_files_remain_accessible_after_directory_setting_changes(tmp_path):
-    settings = Settings(data_root=tmp_path, database_url=f"sqlite+aiosqlite:///{(tmp_path / 'files.db').as_posix()}")
+async def test_saved_files_remain_accessible_after_directory_setting_changes(settings, tmp_path):
     db = Database(settings)
     async with db.engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

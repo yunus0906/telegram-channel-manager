@@ -6,7 +6,10 @@ from app.core.logging import configure_logging, log_file_path, set_log_level
 
 
 def _settings(data_root) -> Settings:
-    return Settings(_env_file=None, data_root=data_root, tg_api_id=1, tg_api_hash="test")
+    return Settings(
+        _env_file=None, data_root=data_root, tg_api_id=1, tg_api_hash="test",
+        mysql_user="test", mysql_password="test", mysql_database="test",
+    )
 
 
 def _flush() -> None:
