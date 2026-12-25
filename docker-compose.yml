@@ -1,0 +1,33 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 服务器本地已有同名镜像时会直接复用；可在 .env 中改为实际镜像名
+        NODE_IMAGE: ${NODE_IMAGE:-node:22-alpine}
+        PYTHON_IMAGE: ${PYTHON_IMAGE:-python:3.12-slim}
+        VITE_API_BASE: /api/v1
+    image: telegram-channel-manager:latest
+    restart: unless-stopped
+    # 传入 ADMIN_PASSWORD_HASH、SESSION_SECRET、MYSQL_* 及可选的 TG_* 等变量
+    env_file:
+      - .env
+    environment:
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:?请在 .env 中设置 ADMIN_PASSWORD_HASH}
+      SESSION_SECRET: ${SESSION_SECRET:?请在 .env 中设置 SESSION_SECRET}
+      DATA_ROOT: /app/backend/data
+      HOST: 127.0.0.1
+      PORT: 8000
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    # 让容器通过 host.docker.internal 访问宿主机上的 MySQL（Linux 需要 host-gateway）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      - tcm_data:/app/backend/data
+
+volumes:
+  tcm_data:

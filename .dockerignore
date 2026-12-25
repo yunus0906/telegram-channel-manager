@@ -1,0 +1,30 @@
+.git
+.gitignore
+.agents
+.workbuddy
+.claude
+docs
+
+# 本地环境与密钥不进入构建上下文
+**/.env
+**/.env.*
+!.env.docker.example
+
+# 依赖、虚拟环境与构建产物
+**/.venv
+**/node_modules
+frontend/dist
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/*.pyc
+backend/data
+backend/.cache
+**/data
+
+# 会话、日志与备份
+*.session
+*.session-journal
+*.log
+*.zip

@@ -45,7 +45,13 @@ telegram-channel-manager/
 │   ├── src/                 # 页面、组件、状态与 API 封装
 │   ├── .env.example         # 前端环境变量模板
 │   └── package.json
+├── docker/                  # 容器内 Nginx 配置与启动脚本
+│   ├── entrypoint.sh
+│   └── nginx.conf
 ├── docs/                    # 使用教程、设计规范等文档
+├── Dockerfile               # 多阶段构建：前端静态资源 + 后端/运行镜像
+├── docker-compose.yml       # 容器化启动当前项目（连接已有 MySQL）
+├── .env.docker.example      # Docker Compose 环境变量模板
 └── README.md
 ```
 
@@ -181,6 +187,167 @@ npm test
 ```
 
 运行后端测试需要可用的 MySQL 8.0+ 测试库：默认复用 `backend/.env` 的 MySQL 连接信息，在同一实例上使用（必要时自动创建）`tcm_test` 数据库；也可设置 `TCM_TEST_MYSQL_URL` 指向 `tcm_test` 或以 `tcm_test_` 开头的专用库。测试会清空该测试库中的表，不会触碰 `MYSQL_DATABASE` 指向的业务库。
+
+## Docker 启动
+
+除本地启动外，也可以用 Docker 运行本项目：镜像采用多阶段构建，运行阶段在同一个容器内由 Nginx 提供前端静态文件，并把 `/api/v1`（含 WebSocket `/api/v1/ws`）反向代理到容器内的单进程 Uvicorn（`127.0.0.1:8000`）；后端启动时自动执行 Alembic `upgrade head`。**MySQL 不在容器内启动**，直接连接服务器上已有的 MySQL 8.0+。
+
+相关文件：`Dockerfile`、`docker-compose.yml`、`docker/nginx.conf`、`docker/entrypoint.sh`、`.dockerignore`、`.env.docker.example`。
+
+> 后端必须单进程单实例运行，不要为同一套数据启动多个容器副本，也不要覆盖启动命令添加 `--workers`。
+
+### 1. 准备服务器上的 MySQL
+
+确认 MySQL 8.0+ 已启动，并已创建 `utf8mb4` 空数据库与账号（同“本地启动 → 1. 准备 MySQL 数据库”）。如果 MySQL 与容器在同一台服务器上，账号需要允许来自容器网络的连接，例如：
+
+```sql
+CREATE DATABASE manager CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'manager'@'%' IDENTIFIED BY '你的数据库密码';
+GRANT ALL PRIVILEGES ON manager.* TO 'manager'@'%';
+FLUSH PRIVILEGES;
+```
+
+若账号只允许 `'manager'@'localhost'`，请补充容器网段授权，或参考下文“连接宿主机 MySQL 的注意事项”改用 `network_mode: host`。
+
+### 2. 引用服务器上已有的 Python 镜像（可选）
+
+`Dockerfile` 的基础镜像可通过构建参数覆盖，默认是 `node:22-alpine`（构建前端）和 `python:3.12-slim`（运行后端）。如果服务器上已有 Python（或 Node）镜像，不必重新拉取，直接在项目根目录 `.env` 中填写镜像名/标签：
+
+```dotenv
+NODE_IMAGE=node:22-alpine
+PYTHON_IMAGE=python:3.12-slim
+```
+
+`docker-compose.yml` 会自动把它们作为 `build.args` 传给构建；单独执行 `docker build` 时使用 `--build-arg`：
+
+```bash
+docker build \
+  --build-arg NODE_IMAGE=node:22-alpine \
+  --build-arg PYTHON_IMAGE=<服务器上的 python 镜像:标签> \
+  -t telegram-channel-manager .
+```
+
+说明：
+
+- Docker 构建时会优先使用本地已存在的同名镜像，不会主动拉取；服务器上的镜像如果不是 `python:3.12-slim`（例如 `python:3.12` 或内网仓库镜像），改成实际镜像名即可。
+- 如果服务器上已经有可用的 Python 运行环境、不需要容器化，直接按“本地启动”运行即可，与 Docker 方式相互独立。
+
+### 3. 生成管理员密码哈希与会话密钥
+
+```bash
+docker build -t telegram-channel-manager .
+docker run --rm -it telegram-channel-manager python scripts/hash_admin_password.py
+docker run --rm telegram-channel-manager python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+第一条交互式命令输入管理员密码（至少 12 个字符，不回显），输出 `ADMIN_PASSWORD_HASH`；第三条输出 `SESSION_SECRET`。也可以用服务器上的 Python 环境直接执行 `backend/scripts/hash_admin_password.py` 与同样的 `secrets` 命令。
+
+### 4. 配置环境变量
+
+```bash
+cp .env.docker.example .env
+```
+
+Windows PowerShell 用 `Copy-Item .env.docker.example .env`。编辑项目根目录的 `.env`：
+
+- 填入 `ADMIN_PASSWORD_HASH`、`SESSION_SECRET`，以及服务器 MySQL 的 `MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER`、`MYSQL_PASSWORD`、`MYSQL_DATABASE`。
+- **含 `$` 符号的值必须用单引号包裹**（如 `ADMIN_PASSWORD_HASH='$argon2id$v=19$...'`），否则 Docker Compose 会把它当作变量插值，导致哈希或口令损坏。
+- 容器访问宿主机 MySQL 默认填 `MYSQL_HOST=host.docker.internal`（Compose 已配置 `host.docker.internal:host-gateway`）；MySQL 在其它服务器时填实际地址。
+- 可选变量 `TG_API_ID`、`TG_API_HASH`、`TG_PROXY_URL`、`MEDIA_MAX_BYTES` 不用时保持注释，不要写成空值；使用宿主机代理时可填 `TG_PROXY_URL=http://host.docker.internal:10809`。
+
+### 5. 启动项目
+
+Compose 方式（推荐）：
+
+```bash
+docker compose up -d --build
+docker compose ps
+docker compose logs -f app
+curl http://127.0.0.1:8080/api/v1/health
+```
+
+不使用 Compose 时，单条 `docker run` 命令启动：
+
+```bash
+docker run -d --name tcm \
+  --restart unless-stopped \
+  -p 8080:80 \
+  -v tcm_data:/app/backend/data \
+  -e ADMIN_PASSWORD_HASH='<管理员密码哈希>' \
+  -e SESSION_SECRET='<至少 16 字符的随机密钥>' \
+  -e MYSQL_HOST=host.docker.internal \
+  -e MYSQL_PORT=3306 \
+  -e MYSQL_USER=manager \
+  -e MYSQL_PASSWORD='<数据库密码>' \
+  -e MYSQL_DATABASE=manager \
+  -e DATA_ROOT=/app/backend/data \
+  -e HOST=127.0.0.1 \
+  -e PORT=8000 \
+  -e COOKIE_SECURE=false \
+  -e CORS_ORIGINS=http://localhost:8080,http://127.0.0.1:8080 \
+  --add-host=host.docker.internal:host-gateway \
+  telegram-channel-manager
+```
+
+说明：
+
+- `docker run` 的 `-e` 由 shell 处理引号，可直接使用单引号包裹含 `$` 的哈希；Linux 需保留 `--add-host=host.docker.internal:host-gateway`（Docker Desktop 可省略），若 `MYSQL_HOST` 填的是服务器 IP 则可不加。
+- 可选 Telegram 配置通过 `-e TG_API_ID=... -e TG_API_HASH=... -e TG_PROXY_URL=...` 追加，不使用时不要传空值。
+- 修改配置或升级版本时，`docker rm -f tcm` 后重新执行 `docker run`（数据在 `tcm_data` 卷中不会丢失）；被 `docker rm` 删除的命名卷需要重新指定为 `-v tcm_data:/app/backend/data` 才会恢复挂载。
+
+浏览器打开 `http://127.0.0.1:8080`（或 `http://localhost:8080`），使用管理员密码登录；后续初始化步骤与本地启动相同。
+
+**常用维护命令**
+
+```bash
+docker compose logs -f app    # 查看日志
+docker compose restart app    # 重启容器
+docker compose down           # 停止并删除容器（保留 tcm_data 数据卷）
+docker compose down -v        # 连同数据卷删除，会清空 session/媒体/导出，慎用
+git pull && docker compose up -d --build   # 更新代码并重建，启动时自动迁移数据库
+```
+
+`tcm_data` 命名卷挂载到容器 `/app/backend/data`，保存 Telegram session、媒体、导出文件与后端日志；MySQL 数据仍保存在服务器原有 MySQL 中。
+
+### 连接宿主机 MySQL 的注意事项
+
+- **账号权限**：容器默认通过 Docker 网桥访问宿主机，MySQL 看到的来源不是 `127.0.0.1`，需给对应用户授权容器来源（如 `'manager'@'%'` 或 Docker 网桥网段）。若只允许 `'manager'@'localhost'` 且不便改授权，可在 `docker-compose.yml` 的 `app` 服务中使用 `network_mode: host`（同时删除 `ports` 映射；此时容器直接监听宿主机 `80` 端口，并把 `MYSQL_HOST` 改为 `127.0.0.1`）。
+- **MySQL 监听地址**：确认 MySQL 没有只绑定 `127.0.0.1`（`bind-address` 需允许 Docker 网桥访问，或采用上面的 `network_mode: host`）。
+- **防火墙**：需允许 Docker 网桥访问 MySQL 端口（默认 `3306`）。
+
+### 端口映射与访问方式
+
+- 容器内 Nginx 监听 `80`，后端 Uvicorn 仅监听容器内 `127.0.0.1:8000`，**后端端口不对外发布**。
+- 默认映射宿主机 `8080` → 容器 `80`（Compose 可用 `.env` 的 `APP_PORT` 覆盖，例如 `APP_PORT=9090`；`docker run` 直接修改 `-p`）。
+- 修改宿主机端口或域名后，必须同步把 `CORS_ORIGINS` 改为浏览器实际访问的来源，否则登录后的写请求与 WebSocket 会因 Origin 校验失败返回 403/被关闭。
+- 若在容器前再放置 HTTPS 反向代理，设置 `COOKIE_SECURE=true`、`CORS_ORIGINS=https://tcm.example.com`，并确保代理支持 WebSocket 升级；此时不要以 `COOKIE_SECURE=false` 暴露到公网。
+
+### Docker 环境变量
+
+| 变量 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `ADMIN_PASSWORD_HASH` | 是 | 无 | 管理员密码的 Argon2 哈希；含 `$`，Compose `.env` 中需用单引号包裹 |
+| `SESSION_SECRET` | 是 | 无 | 会话密钥，至少 16 字符 |
+| `MYSQL_HOST` | 是 | 无 | 服务器 MySQL 地址；宿主机 MySQL 填 `host.docker.internal` |
+| `MYSQL_PORT` | 否 | `3306` | 数据库端口 |
+| `MYSQL_USER` | 是 | 无 | 数据库用户 |
+| `MYSQL_PASSWORD` | 是 | 无 | 数据库密码 |
+| `MYSQL_DATABASE` | 是 | 无 | 数据库名（`utf8mb4`） |
+| `DATA_ROOT` | 否 | `/app/backend/data` | 容器内数据目录，保存 session、媒体、导出与日志，须挂载卷持久化 |
+| `HOST` | 否 | `127.0.0.1` | 后端监听地址：仅容器内 Nginx 访问，保持默认；改为非本机地址时必须同时设置 `COOKIE_SECURE=true` |
+| `PORT` | 否 | `8000` | 后端监听端口，需与 `docker/nginx.conf` 中 `proxy_pass` 一致，不建议修改 |
+| `COOKIE_SECURE` | 否 | `false` | 仅 HTTPS 访问时设为 `true` |
+| `CORS_ORIGINS` | 否 | `http://localhost:8080,http://127.0.0.1:8080` | 允许的浏览器来源（管理接口写操作与 WebSocket Origin 校验） |
+| `TG_API_ID` | 否 | 未设置 | Telegram 应用 ID |
+| `TG_API_HASH` | 否 | 未设置 | Telegram 应用 Hash |
+| `TG_PROXY_URL` | 否 | 未设置 | Telegram 代理，带端口的 `http://`/`socks4://`/`socks5://` 地址 |
+| `MEDIA_MAX_BYTES` | 否 | `104857600` | 单个媒体下载大小上限（字节） |
+| `APP_PORT` | 否 | `8080` | 仅 Compose：宿主机映射端口 |
+| `NODE_IMAGE` | 否 | `node:22-alpine` | 仅构建：前端构建基础镜像，可填服务器本地镜像 |
+| `PYTHON_IMAGE` | 否 | `python:3.12-slim` | 仅构建：后端运行基础镜像，可填服务器本地镜像 |
+| `VITE_API_BASE` | 否 | `/api/v1` | 仅构建参数：前端 API 基址，保持相对路径以便同源代理 |
+
+注意：`.env`、Telegram session、媒体与日志均不会打进镜像（已由 `.dockerignore` 排除），请勿把 `.env` 提交到版本控制。容器日志输出到 stdout/stderr（`docker compose logs` 或 `docker logs`），后端同时写入 `DATA_ROOT/logs/backend.log`。
 
 ## 线上部署
 

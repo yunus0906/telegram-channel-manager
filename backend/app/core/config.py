@@ -36,6 +36,15 @@ class Settings(BaseSettings):
         path = Path(value)
         return (path if path.is_absolute() else BACKEND_ROOT / path).resolve()
 
+    @field_validator("tg_api_id", "tg_api_hash", mode="before")
+    @classmethod
+    def blank_to_none(cls, value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return None
+        return value
+
     @field_validator("tg_proxy_url")
     @classmethod
     def validate_tg_proxy_url(cls, value: str | None) -> str | None:
