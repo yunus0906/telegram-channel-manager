@@ -86,10 +86,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     db = Database(settings)
     hub = EventHub()
-    telegram_manager = TelegramManager(settings)
     store = MessageStore(db.sessions)
     task_service = TaskService(db.sessions)
-    app_settings = SettingsService(db.sessions)
+    app_settings = SettingsService(db.sessions, settings)
+    telegram_manager = TelegramManager(settings, app_settings)
     export_service = ExportService(settings, db.sessions, app_settings)
     media_service = MediaService(settings, db.sessions, app_settings, telegram_manager, hub)
     runner = TaskRunner(db.sessions, telegram_manager, store, task_service, export_service, media_service, app_settings, hub)

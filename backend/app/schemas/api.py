@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.proxy import validate_proxy_url
 
 
 T = TypeVar("T")
@@ -158,6 +160,12 @@ class AppSettingsSchema(BaseModel):
     auto_export_enabled: bool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     task_concurrency_limit: int = Field(default=2, ge=1, le=4)
+    proxy_url: str = ""
+
+    @field_validator("proxy_url")
+    @classmethod
+    def validate_proxy_url_field(cls, value: str) -> str:
+        return validate_proxy_url(value) or ""
 
 
 class SettingsOut(BaseModel):
@@ -166,6 +174,17 @@ class SettingsOut(BaseModel):
     next_task_fields: list[str]
     restart_fields: list[str]
     log_file: str = ""
+    env_proxy_url: str | None = None
+
+
+class ProxyStatus(BaseModel):
+    configured: bool
+    source: Literal["settings", "env", "none"]
+    proxy_url: str | None = None
+    available: bool
+    latency_ms: int | None = None
+    checked_at: datetime
+    error: str | None = None
 
 
 class ActionResult(BaseModel):

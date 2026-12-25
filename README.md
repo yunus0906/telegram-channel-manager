@@ -103,7 +103,7 @@ CORS_ORIGINS=http://127.0.0.1:5173
 可选配置：
 
 - `TG_API_ID`、`TG_API_HASH`：Telegram 应用凭证，填入后才能在网页中登录 Telegram。
-- `TG_PROXY_URL`：直连 Telegram 超时或需要代理时填写，格式为带端口的 `http://`、`socks4://` 或 `socks5://` 地址（例如 `http://127.0.0.1:10809`），留空为直连。
+- `TG_PROXY_URL`：直连 Telegram 超时或需要代理时填写，格式为带端口的 `http://`、`socks4://` 或 `socks5://` 地址（例如 `http://127.0.0.1:10809`），留空为直连。也可在网页「系统设置 → Telegram 代理」中配置：系统设置优先，留空时回退到该环境变量。顶栏右上角显示代理（或直连）到 Google 的连通性状态，点击状态标签可立即重新检测。
 - `MEDIA_MAX_BYTES`：单个媒体文件大小上限，默认 `104857600`（100 MiB）。
 
 > 缺少 `ADMIN_PASSWORD_HASH` 或 `SESSION_SECRET` 不足 16 字符时，后端会直接拒绝启动；MySQL 配置不完整或连接失败时同样启动失败。

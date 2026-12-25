@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { FormInstance, FormRules } from 'element-plus'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { api, errorMessage } from '../api/client'
@@ -20,21 +20,32 @@ const immediateFields = ref<string[]>([])
 const nextTaskFields = ref<string[]>([])
 const restartFields = ref<string[]>([])
 const logFile = ref('')
+const envProxyUrl = ref<string | null>(null)
+const proxyEnvHint = computed(() => envProxyUrl.value
+  ? `使用 .env 中的 TG_PROXY_URL（${envProxyUrl.value}）`
+  : '直连（未配置 TG_PROXY_URL）')
 const fieldLabels: Record<keyof AppSettings, string> = {
   history_sync_enabled: '历史同步', realtime_enabled: '实时监听', startup_reconcile: '启动校准',
   reconcile_interval_minutes: '校准间隔', history_batch_size: '扫描批次', history_batch_interval_seconds: '批次间隔',
   media_download_enabled: '媒体下载', media_auto_download_enabled: '媒体自动下载', media_auto_download_interval_seconds: '自动下载间隔',
   media_save_directory: '媒体目录', export_directory: '导出目录', default_export_format: '默认格式',
-  auto_export_enabled: '自动导出', log_level: '日志级别', task_concurrency_limit: '任务并发限制',
+  auto_export_enabled: '自动导出', log_level: '日志级别', task_concurrency_limit: '任务并发限制', proxy_url: '代理地址',
 }
 const labels = (fields: string[]) => fields.map((field) => fieldLabels[field as keyof AppSettings] || field).join('、')
 const safeDirectory = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
   const parts = value?.split(/[\\/]/) || []
   callback(parts.length && parts.every((part) => part && part !== '.' && part !== '..' && !part.includes(':')) ? undefined : new Error('请输入数据目录内的安全相对路径'))
 }
+const validProxyUrl = (_rule: unknown, value: string, callback: (error?: Error) => void) => {
+  const text = (value || '').trim()
+  callback(!text || /^(http|socks4|socks5):\/\/[^\s/?#@]+:\d{1,5}$/.test(text)
+    ? undefined
+    : new Error('格式应为 http://、socks4:// 或 socks5:// 加端口，例如 http://127.0.0.1:10809'))
+}
 const rules: FormRules<AppSettings> = {
   media_save_directory: [{ required: true, validator: safeDirectory, trigger: 'blur' }],
   export_directory: [{ required: true, validator: safeDirectory, trigger: 'blur' }],
+  proxy_url: [{ validator: validProxyUrl, trigger: 'blur' }],
   reconcile_interval_minutes: [{ type: 'number', min: 5, max: 10080, required: true, trigger: 'change' }],
   history_batch_size: [{ type: 'number', min: 10, max: 500, required: true, trigger: 'change' }],
   history_batch_interval_seconds: [{ type: 'number', min: 0, max: 60, required: true, trigger: 'change' }],
@@ -48,6 +59,7 @@ async function load(): Promise<void> {
     telegram.value = status; values.value = settings.values
     immediateFields.value = settings.immediate_fields; nextTaskFields.value = settings.next_task_fields; restartFields.value = settings.restart_fields
     logFile.value = settings.log_file
+    envProxyUrl.value = settings.env_proxy_url
     accounts.value = list
   } catch (cause) { loadError.value = errorMessage(cause) }
 }
@@ -116,7 +128,13 @@ async function save(): Promise<void> {
   try { await formRef.value?.validate() }
   catch { return }
   saving.value = true
-  try { const result = await api.saveSettings(values.value); values.value = result.values; ElMessage.success('设置已保存') }
+  try {
+    const result = await api.saveSettings(values.value)
+    values.value = result.values
+    envProxyUrl.value = result.env_proxy_url
+    window.dispatchEvent(new Event('tcm:proxy-updated'))
+    ElMessage.success('设置已保存')
+  }
   catch (cause) { ElMessage.error(errorMessage(cause)) }
   finally { saving.value = false }
 }
@@ -253,8 +271,12 @@ Telegram 账号连接
 <el-option v-for="level in ['DEBUG', 'INFO', 'WARNING', 'ERROR']" :key="level" :label="level" :value="level" />
 </el-select>
 </el-form-item>
+      <el-form-item label="Telegram 代理" prop="proxy_url">
+<el-input v-model="values!.proxy_url" clearable :placeholder="envProxyUrl || '例如 http://127.0.0.1:10809'" style="max-width: 310px" />
+<span class="muted">支持 http://、socks4://、socks5://；留空则{{ proxyEnvHint }}。</span>
+</el-form-item>
       <el-form-item label="任务并发限制" prop="task_concurrency_limit">
-<el-input-number v-model="values.task_concurrency_limit" :min="1" :max="4" />
+<el-input-number v-model="values!.task_concurrency_limit" :min="1" :max="4" />
 </el-form-item>
       <el-form-item>
 <el-button type="primary" native-type="submit" :loading="saving">

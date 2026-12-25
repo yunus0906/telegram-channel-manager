@@ -30,7 +30,9 @@ from telethon.errors import (
 
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.proxy import ProxyTuple, parse_proxy_url
 from app.schemas.api import AvailableChannel, TelegramAccount, TelegramStatus
+from app.services.settings_service import SettingsService
 
 
 logger = logging.getLogger(__name__)
@@ -100,9 +102,11 @@ class TelegramManager:
     按手机号拆开之后，登录新账号用的是全新的空 session，`sign_in()` 才能正常生效。
     """
 
-    def __init__(self, settings: Settings):
+    def __init__(self, settings: Settings, app_settings: SettingsService | None = None):
         self.settings = settings
+        self.app_settings = app_settings
         self.client: TelegramClient | None = None
+        self._client_proxy: ProxyTuple | None = None
         self._lock = asyncio.Lock()
         self._active: str | None = None
         self._phone: str | None = None
@@ -222,14 +226,30 @@ class TelegramManager:
             session_path.chmod(0o600)
 
     async def _reset_client(self) -> None:
-        """断开并丢弃当前客户端，让下一次 connect 绑定到新的账号 session。"""
+        """断开并丢弃当前客户端，让下一次 connect 绑定到新的账号 session 或代理。"""
         if self.client is not None:
             with contextlib.suppress(Exception):
                 await self.client.disconnect()
         self.client = None
+        self._client_proxy = None
         self._entities.clear()
         self._phone = None
         self._needs_password = False
+
+    async def effective_proxy(self) -> ProxyTuple | None:
+        """当前生效的代理：系统设置优先，留空回退到 .env 的 TG_PROXY_URL。"""
+        if self.app_settings is not None:
+            proxy_url, _source = await self.app_settings.effective_proxy()
+            parsed = parse_proxy_url(proxy_url)
+            if parsed is not None:
+                return parsed
+        return self.settings.telegram_proxy
+
+    async def apply_proxy_change(self) -> None:
+        """代理配置变化后断开旧客户端，使下一次连接使用新的代理。"""
+        proxy = await self.effective_proxy()
+        if self.client is not None and proxy != self._client_proxy:
+            await self._reset_client()
 
     async def _refresh_identity(self) -> None:
         """把已授权账号的昵称和手机号记进索引，供账号列表展示。"""
@@ -272,6 +292,9 @@ class TelegramManager:
         if force:
             self._manual_disconnect = False
         async with self._lock:
+            proxy = await self.effective_proxy()
+            if self.client is not None and proxy != self._client_proxy:
+                await self._reset_client()
             if self.client is None:
                 key = self._resolve_active()
                 if key is None:
@@ -279,7 +302,8 @@ class TelegramManager:
                 base = self._session_base(key)
                 base.parent.mkdir(parents=True, exist_ok=True)
                 self.client = TelegramClient(str(base), self.settings.tg_api_id,
-                                             self.settings.tg_api_hash, proxy=self.settings.telegram_proxy)
+                                             self.settings.tg_api_hash, proxy=proxy)
+                self._client_proxy = proxy
                 self.client.add_event_handler(self._new_event, events.NewMessage())
                 self.client.add_event_handler(self._edit_event, events.MessageEdited())
             if not self.client.is_connected():

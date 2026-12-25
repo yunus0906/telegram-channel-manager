@@ -30,9 +30,13 @@ export interface AppSettings {
   history_batch_size: number; history_batch_interval_seconds: number; media_download_enabled: boolean; media_auto_download_enabled: boolean
   media_auto_download_interval_seconds: number; media_save_directory: string; export_directory: string
   default_export_format: 'json' | 'jsonl' | 'zip'; auto_export_enabled: boolean; log_level: 'DEBUG' | 'INFO' | 'WARNING' | 'ERROR'
-  task_concurrency_limit: number
+  task_concurrency_limit: number; proxy_url: string
 }
-export interface SettingsResponse { values: AppSettings; immediate_fields: string[]; next_task_fields: string[]; restart_fields: string[]; log_file: string }
+export interface SettingsResponse { values: AppSettings; immediate_fields: string[]; next_task_fields: string[]; restart_fields: string[]; log_file: string; env_proxy_url: string | null }
+export interface ProxyStatus {
+  configured: boolean; source: 'settings' | 'env' | 'none'; proxy_url: string | null
+  available: boolean; latency_ms: number | null; checked_at: string; error: string | null
+}
 export interface LiveEvent {
   event_id: string; type: string; channel_id: string | null; message_id: string | null
   timestamp: string | null; data: Record<string, unknown>

@@ -1,5 +1,5 @@
 import axios, { type AxiosRequestConfig } from 'axios'
-import type { ApiAccessLog, ApiClient, ApiError, ApiGroup, ApiItem, AppSettings, AuthMe, AvailableChannel, Channel, Dashboard, Message, Page, PublicApiSettings, ReviewMessage, SettingsResponse, Task, TelegramAccount, TelegramStatus } from '../types/api'
+import type { ApiAccessLog, ApiClient, ApiError, ApiGroup, ApiItem, AppSettings, AuthMe, AvailableChannel, Channel, Dashboard, Message, Page, ProxyStatus, PublicApiSettings, ReviewMessage, SettingsResponse, Task, TelegramAccount, TelegramStatus } from '../types/api'
 
 const client = axios.create({ baseURL: import.meta.env.VITE_API_BASE || '/api/v1', withCredentials: true, timeout: 30000 })
 let csrfToken = ''
@@ -61,6 +61,7 @@ export const api = {
   exportUrl: (id: string) => `${client.defaults.baseURL}/exports/${encodeURIComponent(id)}/download`,
   settings: () => get<SettingsResponse>('/settings'),
   saveSettings: (values: AppSettings) => put<SettingsResponse>('/settings', values),
+  proxyStatus: () => get<ProxyStatus>('/settings/proxy-status'),
   apiGroups: () => get<ApiGroup[]>('/api/groups'),
   createApiGroup: (body: { name: string; slug: string; description: string }) => post<ApiGroup>('/api/groups', body),
   updateApiGroup: (id: number, body: { name: string; description: string; enabled: boolean }) => put<ApiGroup>(`/api/groups/${id}`, body),

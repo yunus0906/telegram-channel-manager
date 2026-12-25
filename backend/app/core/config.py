@@ -1,10 +1,11 @@
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+
+from app.core.proxy import ProxyTuple, parse_proxy_url, validate_proxy_url
 
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -48,19 +49,10 @@ class Settings(BaseSettings):
     @field_validator("tg_proxy_url")
     @classmethod
     def validate_tg_proxy_url(cls, value: str | None) -> str | None:
-        if not value or not value.strip():
-            return None
-        value = value.strip()
         try:
-            parsed = urlsplit(value)
-            valid = (parsed.scheme in {"http", "socks4", "socks5"} and parsed.hostname
-                     and parsed.port and not parsed.username and not parsed.password
-                     and not parsed.path and not parsed.query and not parsed.fragment)
-        except ValueError:
-            valid = False
-        if not valid:
-            raise ValueError("TG_PROXY_URL 必须是带端口的 http://、socks4:// 或 socks5:// 地址")
-        return value
+            return validate_proxy_url(value)
+        except ValueError as exc:
+            raise ValueError(f"TG_PROXY_URL {exc}") from exc
 
     @model_validator(mode="after")
     def validate_database(self) -> "Settings":
@@ -69,12 +61,8 @@ class Settings(BaseSettings):
         return self
 
     @property
-    def telegram_proxy(self) -> tuple[str, str, int] | None:
-        if not self.tg_proxy_url:
-            return None
-        parsed = urlsplit(self.tg_proxy_url)
-        assert parsed.hostname is not None and parsed.port is not None
-        return parsed.scheme, parsed.hostname, parsed.port
+    def telegram_proxy(self) -> ProxyTuple | None:
+        return parse_proxy_url(self.tg_proxy_url)
 
     @property
     def async_database_url(self) -> URL:
