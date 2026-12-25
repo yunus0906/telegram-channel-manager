@@ -4,7 +4,7 @@ import os
 import re
 import tempfile
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,10 +30,6 @@ class ExportService:
         root = within_root(self.settings.data_root, values.export_directory)
         root.mkdir(parents=True, exist_ok=True)
         return root
-
-    async def media_root(self) -> Path:
-        values = (await self.app_settings.get()).values
-        return within_root(self.settings.data_root, values.media_save_directory)
 
     async def generate(self, task: SyncTask) -> Path:
         if not re.fullmatch(r"[A-Za-z0-9-]+", task.id):

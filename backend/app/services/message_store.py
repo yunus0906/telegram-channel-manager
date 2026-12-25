@@ -57,6 +57,11 @@ class MessageStore:
                     channel = await session.get(Channel, channel_id)
                     if channel is None:
                         raise ValueError("频道不存在")
+                    telegram_ids = [int(source.id) for source in messages]
+                    existing_messages = {row.telegram_message_id: row for row in (await session.scalars(select(Message).where(
+                        Message.channel_id == channel_id, Message.telegram_message_id.in_(telegram_ids)
+                    ))).all()}
+                    media_by_id: dict[int, MediaFile] = {}
                     active_media_ids: set[int] = set()
                     if auto_media:
                         media_tasks = (await session.scalars(select(SyncTask).where(
@@ -64,11 +69,12 @@ class MessageStore:
                             SyncTask.status.in_(("pending", "running", "paused")),
                         ))).all()
                         active_media_ids = {int(task.options["message_id"]) for task in media_tasks if task.options.get("message_id")}
+                        media_by_id = {media.telegram_message_id: media for media in (await session.scalars(select(MediaFile).where(
+                            MediaFile.channel_id == channel_id, MediaFile.telegram_message_id.in_(telegram_ids)
+                        ))).all()}
                     for source in messages:
                         telegram_id = int(source.id)
-                        row = await session.scalar(select(Message).where(
-                            Message.channel_id == channel_id, Message.telegram_message_id == telegram_id
-                        ))
+                        row = existing_messages.get(telegram_id)
                         data = {
                             "text": source.message or "",
                             "edit_date": as_utc(source.edit_date),
@@ -84,18 +90,18 @@ class MessageStore:
                                 telegram_message_id=telegram_id,
                                 message_date=as_utc(source.date),
                                 permalink=f"https://t.me/{channel.username}/{telegram_id}" if channel.username else None,
-                                raw_metadata={},
                                 **data,
                             )
                             session.add(row)
+                            existing_messages[telegram_id] = row
                             change = "message.new"
                             if auto_media and data["media_type"] in {"photo", "video", "document"} and telegram_id not in active_media_ids:
-                                media = await session.scalar(select(MediaFile).where(
-                                    MediaFile.channel_id == channel_id, MediaFile.telegram_message_id == telegram_id,
-                                ))
+                                media = media_by_id.get(telegram_id)
                                 if media is None or media.status != "completed":
                                     if media is None:
-                                        session.add(MediaFile(channel_id=channel_id, telegram_message_id=telegram_id, status="pending"))
+                                        media = MediaFile(channel_id=channel_id, telegram_message_id=telegram_id, status="pending")
+                                        session.add(media)
+                                        media_by_id[telegram_id] = media
                                     else:
                                         media.status = "pending"
                                     session.add(SyncTask(id=str(uuid.uuid4()), channel_id=channel_id, task_type="media",

@@ -43,7 +43,9 @@ async def test_alembic_uses_selected_settings_instead_of_ini_url(settings) -> No
             tables = await connection.run_sync(lambda sync_connection: inspect(sync_connection).get_table_names())
             assert "messages" in tables
             version = (await connection.execute(text("SELECT version_num FROM alembic_version"))).scalar()
-            assert version == "0002_public_api"
+            assert version == "0003_drop_raw_metadata"
+            columns = await connection.run_sync(lambda sync_connection: {c["name"] for c in inspect(sync_connection).get_columns("messages")})
+            assert "raw_metadata" not in columns
     finally:
         await db.close()
 
@@ -57,6 +59,6 @@ async def test_migrations_are_idempotent_and_connection_uses_utc(settings) -> No
         async with db.engine.connect() as connection:
             assert (await connection.execute(text("SELECT @@session.time_zone"))).scalar() == "+00:00"
             version = (await connection.execute(text("SELECT version_num FROM alembic_version"))).scalar()
-            assert version == "0002_public_api"
+            assert version == "0003_drop_raw_metadata"
     finally:
         await db.close()

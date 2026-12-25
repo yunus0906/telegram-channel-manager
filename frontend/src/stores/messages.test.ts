@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const { getMessages } = vi.hoisted(() => ({ getMessages: vi.fn() }))
-vi.mock('../api/client', () => ({ getMessages, errorMessage: (error: Error) => error.message }))
+vi.mock('../api/client', () => ({ api: { messages: getMessages }, errorMessage: (error: Error) => error.message }))
 
 import { useMessagesStore } from './messages'
 

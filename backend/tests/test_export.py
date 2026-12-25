@@ -19,7 +19,7 @@ async def test_snapshot_and_jsonl_are_parseable_and_zip_paths_are_safe(settings)
         channel = Channel(telegram_chat_id=-100123, title="私有", access_type="private")
         session.add(channel)
         await session.flush()
-        session.add(Message(channel_id=channel.id, telegram_message_id=4, message_date=datetime.now(timezone.utc), text="正文", raw_metadata={}))
+        session.add(Message(channel_id=channel.id, telegram_message_id=4, message_date=datetime.now(timezone.utc), text="正文"))
         session.add(SyncEvent(channel_id=channel.id, telegram_message_id=4, event_type="message.new", payload={"text": "正文"}))
         task = SyncTask(id="export-json", channel_id=channel.id, task_type="json_export", status="running", options={})
         session.add(task)
@@ -73,7 +73,7 @@ async def test_export_date_filter_normalizes_offset_to_utc(settings):
         session.add(channel)
         await session.flush()
         session.add(Message(channel_id=channel.id, telegram_message_id=4,
-                            message_date=datetime(2026, 1, 1, 0, 30, tzinfo=timezone.utc), text="in range", raw_metadata={}))
+                            message_date=datetime(2026, 1, 1, 0, 30, tzinfo=timezone.utc), text="in range"))
         task = SyncTask(id="dated-export", channel_id=channel.id, task_type="json_export", status="running",
                         options={"date_from": "2026-01-01T08:00:00+08:00", "date_to": "2026-01-01T09:00:00+08:00"})
         session.add(task)

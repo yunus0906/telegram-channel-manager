@@ -5,7 +5,9 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
 from app.api.deps import managed_channel, parse_telegram_id, require_admin, require_csrf
+from app.api.tasks import task_out
 from app.core.errors import AppError
+from app.core.text import escape_like
 from app.db.models import MediaFile, Message, as_utc
 from app.schemas.api import MessageOut, Page, TaskOut
 
@@ -32,8 +34,7 @@ async def query_messages(channel_id: str, request: Request, page: int, page_size
         (MediaFile.telegram_message_id == Message.telegram_message_id)
     ).where(Message.channel_id == channel.id)
     if q:
-        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        stmt = stmt.where(Message.text.ilike(f"%{escaped}%", escape="\\"))
+        stmt = stmt.where(Message.text.ilike(f"%{escape_like(q)}%", escape="\\"))
     if date_from:
         stmt = stmt.where(Message.message_date >= as_utc(date_from))
     if date_to:
@@ -101,6 +102,5 @@ async def download_media(channel_id: str, message_id: str, request: Request) -> 
     task, created = await request.app.state.tasks.create("media", local_id, {"message_id": str(row.telegram_message_id)})
     if created:
         await request.app.state.media.set_status(local_id, row.telegram_message_id, "pending")
-    from app.api.tasks import task_out
     return await task_out(request, task)
 

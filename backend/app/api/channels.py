@@ -1,10 +1,11 @@
-from pathlib import Path
-
 from fastapi import APIRouter, Depends, Query, Request, status
 from sqlalchemy import delete, func, or_, select
 
 from app.api.deps import managed_channel, parse_telegram_id, require_admin, require_csrf
+from app.api.tasks import task_out
 from app.core.errors import AppError
+from app.core.paths import within_root
+from app.core.text import escape_like
 from app.db.models import Channel, MediaFile, Message, SyncTask, as_utc, utcnow
 from app.schemas.api import ActionResult, AvailableChannel, ChannelCreate, ChannelOut, ChannelStats, Page, PurgeConfirm, TaskOut
 
@@ -31,7 +32,7 @@ async def list_channels(request: Request, page: int = Query(1, ge=1), page_size:
                         q: str = Query("", max_length=100), access_type: str | None = None) -> Page[ChannelOut]:
     stmt = select(Channel).where(Channel.is_managed.is_(True))
     if q:
-        stmt = stmt.where(Channel.title.ilike(f"%{q.replace('%', r'\%').replace('_', r'\_')}%", escape="\\"))
+        stmt = stmt.where(Channel.title.ilike(f"%{escape_like(q)}%", escape="\\"))
     if access_type in {"public", "private"}:
         stmt = stmt.where(Channel.access_type == access_type)
     async with request.app.state.db.sessions() as session:
@@ -108,25 +109,28 @@ async def purge_channel(channel_id: str, data: PurgeConfirm, request: Request) -
         if active:
             raise AppError(409, "active_tasks", "请先取消该频道的活动任务")
         media_paths = (await session.scalars(select(MediaFile.relative_path).where(MediaFile.channel_id == channel.id))).all()
-        export_tasks = (await session.scalars(select(SyncTask).where(SyncTask.result_path.is_not(None)))).all()
-    from app.core.paths import within_root
+        export_paths = (await session.scalars(select(SyncTask.result_path).where(
+            SyncTask.result_path.is_not(None),
+            or_(SyncTask.channel_id == channel.id, SyncTask.channel_id.is_(None)),
+        ))).all()
+    data_root = request.app.state.settings.data_root
     for relative in media_paths:
         if relative:
-            within_root(request.app.state.settings.data_root, relative).unlink(missing_ok=True)
-    for task in export_tasks:
-        path = within_root(request.app.state.settings.data_root, task.result_path)
+            within_root(data_root, relative).unlink(missing_ok=True)
+    for relative in export_paths:
+        if not relative:
+            continue
+        path = within_root(data_root, relative)
         path.unlink(missing_ok=True)
         if path.suffix == ".zip":
             path.with_suffix(".json").unlink(missing_ok=True)
-    for path in request.app.state.settings.data_root.rglob(f"events-{channel.telegram_chat_id}.jsonl"):
-        if path.resolve().is_relative_to(request.app.state.settings.data_root.resolve()):
-            path.unlink(missing_ok=True)
-    export_root = await request.app.state.exports.root()
-    for path in export_root.iterdir():
-        if path.is_file() and path.suffix in {".json", ".jsonl", ".zip"}:
+    for path in data_root.rglob(f"events-{channel.telegram_chat_id}.jsonl"):
+        if path.resolve().is_relative_to(data_root.resolve()):
             path.unlink(missing_ok=True)
     async with request.app.state.db.sessions() as session:
-        for task in (await session.scalars(select(SyncTask).where(SyncTask.result_path.is_not(None)))).all():
+        all_channel_exports = (await session.scalars(select(SyncTask).where(
+            SyncTask.channel_id.is_(None), SyncTask.result_path.is_not(None)))).all()
+        for task in all_channel_exports:
             task.result_path = None
             task.status = "failed"
             task.error_message = "本地频道数据已删除，导出文件失效"
@@ -147,7 +151,6 @@ async def create_sync(channel_id: str, request: Request, kind: str) -> TaskOut:
         row.history_sync_enabled = True
         await session.commit()
     task, _ = await request.app.state.tasks.create(kind, channel.id)
-    from app.api.tasks import task_out
     return await task_out(request, task)
 
 

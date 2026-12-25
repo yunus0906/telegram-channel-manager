@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { reactive, ref, shallowRef } from 'vue'
-import { errorMessage, getMessages } from '../api/client'
+import { api, errorMessage } from '../api/client'
 import type { Message } from '../types/api'
 
 export const useMessagesStore = defineStore('messages', () => {
@@ -26,7 +26,7 @@ export const useMessagesStore = defineStore('messages', () => {
     try {
       const params: Record<string, string | number> = { page: page.value, page_size: pageSize.value }
       for (const [key, value] of Object.entries(filters)) if (value) params[key] = value
-      const result = await getMessages(selected, params, controller.signal)
+      const result = await api.messages(selected, params, controller.signal)
       if (current !== sequence || selected !== channelId.value) return
       items.value = result.items
       total.value = result.total

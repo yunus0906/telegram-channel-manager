@@ -2,10 +2,10 @@ import asyncio
 import logging
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from telethon.errors import FloodWaitError
 
@@ -86,10 +86,11 @@ class TaskRunner:
                     self._last_connect_attempt = now
                     try:
                         await self.telegram.connect()
+                        status = await self.telegram.status()
                         await self.hub.publish({"event_id": f"connection-{time.time()}", "type": "telegram.connection",
                                                 "channel_id": None, "message_id": None, "timestamp": iso(utcnow()),
-                                                "data": (await self.telegram.status()).model_dump()})
-                        if (await self.telegram.status()).authorized:
+                                                "data": status.model_dump()})
+                        if status.authorized:
                             await self._schedule_reconcile()
                     except AppError:
                         logger.warning("Telegram 自动重连失败")
@@ -142,8 +143,10 @@ class TaskRunner:
                             channel.last_error = None
                     await session.commit()
                     await self._broadcast_task(row, "sync.completed")
-                    if row.task_type in {"history", "reconcile"} and (await self.settings.get()).values.auto_export_enabled:
-                        await self.tasks.create("json_export", row.channel_id)
+                    if row.task_type in {"history", "reconcile"} and row.channel_id:
+                        values = (await self.settings.get()).values
+                        if values.auto_export_enabled:
+                            await self.tasks.create(f"{values.default_export_format}_export", row.channel_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -176,12 +179,12 @@ class TaskRunner:
         entity = await self.telegram.entity(chat_id)
         cursor = task.cursor_message_id
         retries = 0
+        values = (await self.settings.get()).values
+        batch_size = values.history_batch_size
+        batch_interval = values.history_batch_interval_seconds
         while True:
             if not await self._can_continue(task_id):
                 return
-            values = (await self.settings.get()).values
-            batch_size = values.history_batch_size
-            batch_interval = values.history_batch_interval_seconds
             try:
                 async with asyncio.timeout(60):
                     batch = [item async for item in client.iter_messages(entity, limit=batch_size, offset_id=cursor or 0)]
@@ -233,10 +236,10 @@ class TaskRunner:
             if channel is None or not channel.is_managed:
                 raise AppError(404, "channel_not_found", "频道不存在")
         message_id = int(task.options["message_id"])
+        values = (await self.settings.get()).values
         async with self._media_lock:
             retries = 0
             while True:
-                values = (await self.settings.get()).values
                 remaining = self._last_media_finished + values.media_auto_download_interval_seconds - time.monotonic()
                 if self._last_media_finished and remaining > 0:
                     await asyncio.sleep(remaining)

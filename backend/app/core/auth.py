@@ -3,18 +3,14 @@ import hmac
 import secrets
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.db.models import AdminSession, utcnow
-
-
-def _aware(value: datetime) -> datetime:
-    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+from app.db.models import AdminSession, as_utc, utcnow
 
 
 class AuthService:
@@ -45,7 +41,7 @@ class AuthService:
             return False
         async with self.sessions() as session:
             row = await session.get(AdminSession, self.token_hash(token))
-            return bool(row and _aware(row.expires_at) > utcnow())
+            return bool(row and as_utc(row.expires_at) > utcnow())
 
     async def logout(self, token: str | None) -> None:
         if not token:

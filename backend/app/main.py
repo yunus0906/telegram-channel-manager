@@ -9,17 +9,20 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import delete, select
 
 from app.api import auth, channels, dashboard, exports, messages, public_admin, public_read, settings as settings_api, tasks, telegram
 from app.core.auth import AuthService, RateLimiter
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError, app_error_handler
 from app.core.logging import configure_logging, set_log_level
+from app.db.models import ApiAccessLog, ApiAccessToken, ApiClient, ApiClientGroup, ApiGroup, utcnow
 from app.db.session import Database
 from app.schemas.api import Health
 from app.services.export_service import ExportService
 from app.services.media_service import MediaService
 from app.services.message_store import MessageStore
+from app.services.publication import get_api_settings
 from app.services.settings_service import SettingsService
 from app.services.tasks import TaskService
 from app.telegram.client import TelegramManager
@@ -28,6 +31,19 @@ from app.workers.runner import TaskRunner
 
 
 logger = logging.getLogger(__name__)
+
+
+async def _public_origin_allowed(sessions, slug: str, origin: str | None) -> bool:
+    if not origin or slug == "tokens":
+        return False
+    async with sessions() as session:
+        group = await session.scalar(select(ApiGroup).where(ApiGroup.slug == slug, ApiGroup.enabled.is_(True)))
+        if group is None:
+            return False
+        clients = (await session.scalars(select(ApiClient).join(
+            ApiClientGroup, ApiClientGroup.client_id == ApiClient.id
+        ).where(ApiClient.enabled.is_(True), ApiClientGroup.group_id == group.id))).all()
+    return any(origin in client.allowed_origins for client in clients)
 
 
 def _startup_failure_message(stage: str, exc: Exception, settings: Settings) -> str:
@@ -126,52 +142,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def origin_guard(request: Request, call_next):
         origin = request.headers.get("origin")
-        if request.method == "OPTIONS" and request.url.path.startswith("/api/v1/public/"):
-            from app.db.models import ApiClient, ApiClientGroup, ApiGroup
-            from sqlalchemy import select
-            slug = request.url.path.removeprefix("/api/v1/public/").split("/", 1)[0]
-            if origin and slug != "tokens":
-                async with db.sessions() as session:
-                    group = await session.scalar(select(ApiGroup).where(ApiGroup.slug == slug, ApiGroup.enabled.is_(True)))
-                    clients = (await session.scalars(select(ApiClient).join(ApiClientGroup, ApiClientGroup.client_id == ApiClient.id).where(
-                        ApiClient.enabled.is_(True), ApiClientGroup.group_id == group.id))).all() if group else []
-                    from app.services.publication import get_api_settings
-                    if any(origin in client.allowed_origins for client in clients) and (await get_api_settings(db.sessions)).enabled:
-                        return JSONResponse({}, headers={"Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "Authorization", "Access-Control-Max-Age": "600", "Vary": "Origin"})
-            return JSONResponse(status_code=403, content={"error": {"code": "origin_forbidden", "message": "网页来源无权访问"}})
         if request.url.path.startswith("/api/v1/public/"):
-            from app.db.models import ApiAccessLog, ApiAccessToken, utcnow
-            from sqlalchemy import delete
-            from app.services.publication import get_api_settings
+            slug = request.url.path.removeprefix("/api/v1/public/").split("/", 1)[0]
+            sessions = db.sessions
+            if request.method == "OPTIONS":
+                if (await _public_origin_allowed(sessions, slug, origin)
+                        and (await get_api_settings(sessions)).enabled):
+                    return JSONResponse({}, headers={
+                        "Access-Control-Allow-Origin": origin,
+                        "Access-Control-Allow-Methods": "GET, OPTIONS",
+                        "Access-Control-Allow-Headers": "Authorization",
+                        "Access-Control-Max-Age": "600",
+                        "Vary": "Origin",
+                    })
+                return JSONResponse(status_code=403, content={"error": {"code": "origin_forbidden", "message": "网页来源无权访问"}})
             started = time.monotonic()
             result = await call_next(request)
             result.headers["Cache-Control"] = "no-store"
             result.headers["X-Content-Type-Options"] = "nosniff"
-            client = getattr(request.state, "public_client", None)
-            slug = request.url.path.removeprefix("/api/v1/public/").split("/", 1)[0]
-            if origin and slug != "tokens" and "access-control-allow-origin" not in result.headers:
-                from app.db.models import ApiClient, ApiClientGroup, ApiGroup
-                from sqlalchemy import select
-                async with db.sessions() as session:
-                    group = await session.scalar(select(ApiGroup).where(ApiGroup.slug == slug, ApiGroup.enabled.is_(True)))
-                    if group:
-                        clients = (await session.scalars(select(ApiClient).join(
-                            ApiClientGroup, ApiClientGroup.client_id == ApiClient.id).where(
-                                ApiClient.enabled.is_(True), ApiClientGroup.group_id == group.id))).all()
-                        if any(origin in candidate.allowed_origins for candidate in clients):
-                            result.headers["Access-Control-Allow-Origin"] = origin
-                            result.headers["Vary"] = "Origin"
-            async with db.sessions() as session:
+            if "access-control-allow-origin" not in result.headers and await _public_origin_allowed(sessions, slug, origin):
+                result.headers["Access-Control-Allow-Origin"] = origin
+                result.headers["Vary"] = "Origin"
+            async with sessions() as session:
+                client = getattr(request.state, "public_client", None)
                 session.add(ApiAccessLog(client_id=client.id if client else None,
                                          client_name=client.name if client else "未识别",
                                          group_slug=None if slug == "tokens" else slug,
                                          status_code=result.status_code,
                                          duration_ms=int((time.monotonic() - started) * 1000)))
-                api_settings = await get_api_settings(db.sessions)
-                if not hasattr(app.state, "api_log_cleanup_at") or app.state.api_log_cleanup_at < time.monotonic():
+                now = time.monotonic()
+                if getattr(app.state, "api_log_cleanup_at", 0.0) <= now:
+                    api_settings = await get_api_settings(sessions)
                     await session.execute(delete(ApiAccessLog).where(ApiAccessLog.created_at < utcnow() - timedelta(days=api_settings.log_retention_days)))
                     await session.execute(delete(ApiAccessToken).where(ApiAccessToken.expires_at < utcnow()))
-                    app.state.api_log_cleanup_at = time.monotonic() + 3600
+                    app.state.api_log_cleanup_at = now + 3600
                 await session.commit()
             return result
         if request.method not in {"GET", "HEAD", "OPTIONS"} and origin and origin not in settings.allowed_origins:

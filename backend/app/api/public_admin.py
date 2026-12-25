@@ -10,12 +10,15 @@ from sqlalchemy.exc import IntegrityError
 from app.api.deps import parse_telegram_id, require_admin, require_csrf
 from app.core.auth import AuthService
 from app.core.errors import AppError
+from app.core.paths import within_root
+from app.core.text import escape_like
 from app.db.models import (ApiAccessLog, ApiAccessToken, ApiClient, ApiClientGroup, ApiGroup, ApiItem,
                            ApiItemGroup, ApiReviewDecision, Channel, Message, as_utc, utcnow)
 from app.schemas.public_api import (ClientCreate, ClientUpdate, GroupCreate, GroupUpdate, ItemCreate,
                                     PublicApiSettings, ReviewAction, aware_time)
+from app.services.media_service import MediaService
 from app.services.publication import (content_type, fingerprint, get_api_settings, item_group_ids,
-                                      item_out, media_for_message, put_api_settings)
+                                      item_out, media_by_message_ids, put_api_settings)
 
 router = APIRouter(prefix="/api", tags=["public-api-admin"])
 
@@ -33,10 +36,14 @@ async def valid_groups(session, ids: list[int]) -> list[ApiGroup]:
     return rows
 
 
-async def set_item_groups(session, item_id: str, ids: list[int]) -> None:
-    await valid_groups(session, ids)
+async def replace_item_groups(session, item_id: str, ids: list[int]) -> None:
     await session.execute(delete(ApiItemGroup).where(ApiItemGroup.item_id == item_id))
     session.add_all(ApiItemGroup(item_id=item_id, group_id=group_id) for group_id in set(ids))
+
+
+async def set_item_groups(session, item_id: str, ids: list[int]) -> None:
+    await valid_groups(session, ids)
+    await replace_item_groups(session, item_id, ids)
 
 
 @router.get("/groups", dependencies=[Depends(require_admin)])
@@ -89,45 +96,66 @@ async def review_queue(request: Request, channel_id: str, page: int = Query(1, g
         channel = await session.scalar(select(Channel).where(Channel.telegram_chat_id == chat_id, Channel.is_managed.is_(True)))
         if channel is None:
             raise AppError(404, "channel_not_found", "频道不存在")
-        stmt = select(Message, ApiItem, ApiReviewDecision.status).outerjoin(
+        base_from = (select(
+            Message.telegram_message_id, Message.text, Message.message_date, Message.media_type, Message.edit_date,
+            ApiItem.id.label("item_id"), ApiItem.source_fingerprint,
+            ApiReviewDecision.status.label("decision_status"),
+        ).select_from(Message).outerjoin(
             ApiItem, ApiItem.source_message_id == Message.id).outerjoin(
-            ApiReviewDecision, ApiReviewDecision.source_message_id == Message.id).where(Message.channel_id == channel.id)
+            ApiReviewDecision, ApiReviewDecision.source_message_id == Message.id).where(Message.channel_id == channel.id))
         if type == "text":
-            stmt = stmt.where(Message.media_type.is_(None))
+            base_from = base_from.where(Message.media_type.is_(None))
         elif type:
-            stmt = stmt.where(Message.media_type == ("photo" if type == "image" else type))
+            base_from = base_from.where(Message.media_type == ("photo" if type == "image" else type))
         if start:
-            stmt = stmt.where(Message.message_date >= as_utc(start))
+            base_from = base_from.where(Message.message_date >= as_utc(start))
         if end:
-            stmt = stmt.where(Message.message_date <= as_utc(end))
-        if status == "pending":
-            stmt = stmt.where(ApiItem.id.is_(None), or_(ApiReviewDecision.status.is_(None),
-                                                        ApiReviewDecision.status == "pending"))
-        elif status == "rejected":
-            stmt = stmt.where(ApiItem.id.is_(None), ApiReviewDecision.status == "rejected")
-        ordered = stmt.order_by(Message.message_date.desc(), Message.id.desc())
-        if status in {"pending", "rejected"}:
+            base_from = base_from.where(Message.message_date <= as_utc(end))
+        order = (Message.message_date.desc(), Message.id.desc())
+        selected = []
+        if status in {"all", "pending", "rejected"}:
+            stmt = base_from
+            if status == "pending":
+                stmt = stmt.where(ApiItem.id.is_(None), or_(ApiReviewDecision.status.is_(None),
+                                                            ApiReviewDecision.status == "pending"))
+            elif status == "rejected":
+                stmt = stmt.where(ApiItem.id.is_(None), ApiReviewDecision.status == "rejected")
             total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
-            rows = (await session.execute(ordered.offset((page - 1) * page_size).limit(page_size))).all()
-            selected = [(message, item, status) for message, item, _ in rows]
+            rows = (await session.execute(stmt.order_by(*order).offset((page - 1) * page_size).limit(page_size))).all()
+            if status == "all":
+                for row in rows:
+                    if row.item_id and row.source_fingerprint != fingerprint(row):
+                        state = "changed"
+                    elif row.item_id:
+                        state = "approved"
+                    else:
+                        state = row.decision_status or "pending"
+                    selected.append((row, state))
+            else:
+                selected = [(row, status) for row in rows]
         else:
-            rows = (await session.execute(ordered)).all()
-            filtered = []
-            for message, item, decision in rows:
-                state = "changed" if item and item.source_fingerprint != fingerprint(message) else "approved" if item else decision or "pending"
-                if status == "all" or status == state:
-                    filtered.append((message, item, state))
-            total = len(filtered)
-            selected = filtered[(page - 1) * page_size:page * page_size]
-        from app.core.paths import within_root
+            total = 0
+            start_index = (page - 1) * page_size
+            stmt = base_from.where(ApiItem.id.is_not(None)).order_by(*order)
+            stream = await session.stream(stmt)
+            async for row in stream:
+                state = "changed" if row.source_fingerprint != fingerprint(row) else "approved"
+                if state != status:
+                    continue
+                if start_index <= total < start_index + page_size:
+                    selected.append((row, state))
+                total += 1
+        media_by_id = await media_by_message_ids(
+            session, channel.id, [row.telegram_message_id for row, _ in selected if row.media_type]
+        )
         output = []
-        for message, item, state in selected:
-            media = await media_for_message(session, message) if message.media_type else None
-            ready = bool(media and media.relative_path and within_root(request.app.state.settings.data_root,
-                                                                         media.relative_path).is_file())
-            output.append({"message_id": str(message.telegram_message_id), "text": message.text,
-                           "message_date": as_utc(message.message_date), "media_type": message.media_type,
-                           "media_ready": ready, "status": state, "item_id": item.id if item else None})
+        for row, state in selected:
+            media = media_by_id.get(row.telegram_message_id) if row.media_type else None
+            ready = bool(media and media.relative_path and within_root(
+                request.app.state.settings.data_root, media.relative_path).is_file())
+            output.append({"message_id": str(row.telegram_message_id), "text": row.text,
+                           "message_date": as_utc(row.message_date), "media_type": row.media_type,
+                           "media_ready": ready, "status": state, "item_id": row.item_id})
     return {"items": output, "total": total,
             "page": page, "page_size": page_size}
 
@@ -152,18 +180,22 @@ async def approve(data: ReviewAction, request: Request) -> dict:
                 Message.channel_id == channel.id, Message.telegram_message_id.in_(message_ids)))).all()
             if len(messages) != len(message_ids):
                 raise AppError(404, "message_not_found", "某条消息不存在")
+            media_by_id = await media_by_message_ids(
+                session, channel.id, [message.telegram_message_id for message in messages if message.media_type]
+            )
             for message in messages:
-                media = await media_for_message(session, message) if message.media_type else None
+                media = media_by_id.get(message.telegram_message_id) if message.media_type else None
                 kind = content_type(message.media_type)
                 if kind != "text":
                     if media is None or not media.relative_path or not media.checksum:
                         raise AppError(409, "media_not_ready", "请先下载并预览附件")
                     try:
-                        path = await request.app.state.media.path(channel.id, message.telegram_message_id)
-                    except AppError as exc:
+                        path = within_root(request.app.state.settings.data_root, media.relative_path)
+                    except ValueError as exc:
                         raise AppError(409, "media_not_ready", "请先下载并预览附件") from exc
-                    from app.services.media_service import MediaService
-                    if await asyncio.to_thread(MediaService._checksum, path) != media.checksum:
+                    if not path.is_file():
+                        raise AppError(409, "media_not_ready", "请先下载并预览附件")
+                    if await asyncio.to_thread(MediaService.checksum, path) != media.checksum:
                         raise AppError(409, "media_changed", "附件已变化，请重新下载并预览")
                 item = await session.scalar(select(ApiItem).where(ApiItem.source_message_id == message.id))
                 if item is None:
@@ -184,7 +216,7 @@ async def approve(data: ReviewAction, request: Request) -> dict:
                 item.media_checksum = media.checksum if media else None
                 item.updated_at = utcnow()
                 existing_groups = await item_group_ids(session, item.id)
-                await set_item_groups(session, item.id, existing_groups + data.group_ids)
+                await replace_item_groups(session, item.id, existing_groups + data.group_ids)
                 decision = await session.get(ApiReviewDecision, message.id)
                 if decision is None:
                     session.add(ApiReviewDecision(source_message_id=message.id, status="approved"))
@@ -240,8 +272,7 @@ async def items(request: Request, group_id: int | None = None, page: int = Query
             raise AppError(422, "invalid_type", "内容类型无效")
         stmt = stmt.where(ApiItem.content_type == type)
     if q:
-        escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        stmt = stmt.where(ApiItem.title.ilike(f"%{escaped}%", escape="\\"))
+        stmt = stmt.where(ApiItem.title.ilike(f"%{escape_like(q)}%", escape="\\"))
     async with request.app.state.db.sessions() as session:
         total = await session.scalar(select(func.count()).select_from(stmt.subquery())) or 0
         rows = (await session.scalars(stmt.order_by(ApiItem.content_time.desc(), ApiItem.id.desc()).offset(
@@ -285,7 +316,7 @@ async def update_item(item_id: str, data: ItemCreate, request: Request) -> dict:
                 await valid_groups(session, data.group_ids)
                 item.title, item.summary, item.tags, item.links = data.title, data.summary, data.tags, data.links
                 item.text, item.content_time = data.text, as_utc(aware_time(data.content_time))
-                await set_item_groups(session, item.id, data.group_ids)
+                await replace_item_groups(session, item.id, data.group_ids)
             else:
                 await save_manual(session, item, data)
         return item_out(item, await item_group_ids(session, item.id))

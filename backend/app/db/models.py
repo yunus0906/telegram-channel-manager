@@ -55,7 +55,6 @@ class Message(Base):
     media_type: Mapped[str | None] = mapped_column(String(40))
     media_path: Mapped[str | None] = mapped_column(Text)
     permalink: Mapped[str | None] = mapped_column(Text)
-    raw_metadata: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     channel: Mapped[Channel] = relationship(back_populates="messages")

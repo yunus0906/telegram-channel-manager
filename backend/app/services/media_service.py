@@ -4,7 +4,6 @@ import os
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -93,7 +92,7 @@ class MediaService:
             relative = f"{root.relative_to(self.settings.data_root).as_posix()}/{channel.telegram_chat_id}/{message_id}{suffix}"
             target = within_root(self.settings.data_root, relative)
             target.parent.mkdir(parents=True, exist_ok=True)
-            checksum = await asyncio.to_thread(self._checksum, downloaded)
+            checksum = await asyncio.to_thread(self.checksum, downloaded)
             os.replace(downloaded, target)
             async with self.sessions() as session:
                 async with session.begin():
@@ -117,7 +116,7 @@ class MediaService:
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     @staticmethod
-    def _checksum(path: Path) -> str:
+    def checksum(path: Path) -> str:
         digest = hashlib.sha256()
         with path.open("rb") as handle:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):

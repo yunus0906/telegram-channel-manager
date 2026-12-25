@@ -105,7 +105,7 @@ async def test_message_list_reports_media_failure_state(settings):
             channel = Channel(telegram_chat_id=-100123, title="私有频道", access_type="private", is_managed=True)
             session.add(channel)
             await session.flush()
-            session.add(Message(channel_id=channel.id, telegram_message_id=1, message_date=datetime.now(timezone.utc), text="", media_type="document", raw_metadata={}))
+            session.add(Message(channel_id=channel.id, telegram_message_id=1, message_date=datetime.now(timezone.utc), text="", media_type="document"))
             session.add(MediaFile(channel_id=channel.id, telegram_message_id=1, status="failed"))
             await session.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -123,7 +123,7 @@ async def test_message_date_filter_normalizes_offset_to_utc(settings):
             session.add(channel)
             await session.flush()
             session.add(Message(channel_id=channel.id, telegram_message_id=1,
-                                message_date=datetime(2026, 1, 1, 0, 30, tzinfo=timezone.utc), text="in range", raw_metadata={}))
+                                message_date=datetime(2026, 1, 1, 0, 30, tzinfo=timezone.utc), text="in range"))
             await session.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             await client.post("/api/v1/auth/login", json={"password": "admin password"})

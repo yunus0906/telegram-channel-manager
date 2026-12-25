@@ -1,4 +1,5 @@
 import asyncio
+import secrets
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -8,9 +9,11 @@ from sqlalchemy import func, select
 
 from app.core.auth import AuthService
 from app.core.errors import AppError
+from app.core.paths import within_root
 from app.db.models import (ApiAccessToken, ApiClient, ApiClientGroup, ApiGroup,
                            ApiItem, ApiItemGroup, MediaFile, Message, as_utc, utcnow)
-from app.schemas.public_api import TokenRequest, aware_time
+from app.schemas.public_api import PublicApiSettings, TokenRequest, aware_time
+from app.services.media_service import MediaService
 from app.services.publication import get_api_settings, item_out
 
 router = APIRouter(prefix="/public", tags=["public-api"])
@@ -24,7 +27,7 @@ def response_headers(response: Response, origin: str | None = None) -> None:
         response.headers["Vary"] = "Origin"
 
 
-async def authenticated(request: Request, group: ApiGroup | None = None) -> tuple[ApiClient, str | None]:
+async def authenticated(request: Request, group: ApiGroup | None = None) -> tuple[ApiClient, str | None, PublicApiSettings]:
     sessions = request.app.state.db.sessions
     settings = await get_api_settings(sessions)
     if not settings.enabled:
@@ -60,7 +63,7 @@ async def authenticated(request: Request, group: ApiGroup | None = None) -> tupl
     request.state.public_client = client
     if not request.app.state.limiter.allow(f"public:{client.id}", settings.rate_limit_per_minute, 60):
         raise AppError(429, "rate_limited", "请求过于频繁")
-    return client, origin
+    return client, origin, settings
 
 
 async def active_group(request: Request, slug: str) -> ApiGroup:
@@ -75,7 +78,7 @@ async def active_group(request: Request, slug: str) -> ApiGroup:
 async def exchange_token(data: TokenRequest, request: Request, response: Response) -> dict:
     if request.headers.get("origin"):
         raise AppError(403, "server_only", "请从外部网站服务端换取令牌")
-    client, _ = await authenticated(request)
+    client, _, settings = await authenticated(request)
     if data.origin not in client.allowed_origins:
         raise AppError(403, "origin_forbidden", "网页来源无权访问")
     async with request.app.state.db.sessions() as session:
@@ -86,9 +89,7 @@ async def exchange_token(data: TokenRequest, request: Request, response: Respons
         for group in groups:
             if await session.get(ApiClientGroup, (client.id, group.id)) is None:
                 raise AppError(404, "not_found", "分组不存在")
-        import secrets
         token = secrets.token_urlsafe(48)
-        settings = await get_api_settings(request.app.state.db.sessions)
         expiry = utcnow() + timedelta(minutes=settings.token_ttl_minutes)
         session.add(ApiAccessToken(token_hash=AuthService.token_hash(token), client_id=client.id,
                                    origin=data.origin, group_ids=[group.id for group in groups], expires_at=expiry))
@@ -104,7 +105,7 @@ async def public_items(slug: str, request: Request, response: Response,
                        type: str | None = None, page: int = Query(1, ge=1),
                        page_size: int = Query(30, ge=1, le=100)) -> dict:
     group = await active_group(request, slug)
-    client, origin = await authenticated(request, group)
+    client, origin, _ = await authenticated(request, group)
     start, end = aware_time(date_from), aware_time(date_to)
     if start and end and start > end:
         raise AppError(422, "invalid_range", "开始时间不能晚于结束时间")
@@ -134,7 +135,7 @@ async def public_items(slug: str, request: Request, response: Response,
 @router.get("/{slug}/{item_id}/media")
 async def public_media(slug: str, item_id: str, request: Request) -> FileResponse:
     group = await active_group(request, slug)
-    client, origin = await authenticated(request, group)
+    client, origin, _ = await authenticated(request, group)
     async with request.app.state.db.sessions() as session:
         item = await session.get(ApiItem, item_id)
         link = await session.get(ApiItemGroup, (item_id, group.id))
@@ -149,12 +150,10 @@ async def public_media(slug: str, item_id: str, request: Request) -> FileRespons
                                                                MediaFile.checksum == item.media_checksum))
     if media is None or not media.relative_path:
         raise AppError(404, "media_not_found", "附件不存在")
-    from app.core.paths import within_root
     path = within_root(request.app.state.settings.data_root, media.relative_path)
     if not path.is_file():
         raise AppError(404, "media_not_found", "附件不存在")
-    from app.services.media_service import MediaService
-    if await asyncio.to_thread(MediaService._checksum, path) != item.media_checksum:
+    if await asyncio.to_thread(MediaService.checksum, path) != item.media_checksum:
         raise AppError(409, "media_changed", "附件已变化，请重新审核")
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
     if origin:

@@ -82,5 +82,3 @@ export const api = {
 export interface ApiItemInput { title: string; summary: string; text: string; tags: string[]; links: string[]; content_time: string; group_ids: number[] }
 export interface ApiClientInput { name: string; group_ids: number[]; allowed_origins: string[] }
 
-export const getMessages = api.messages
-

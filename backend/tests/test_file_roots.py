@@ -26,7 +26,7 @@ async def test_saved_files_remain_accessible_after_directory_setting_changes(set
         channel = Channel(telegram_chat_id=-1001, title="测试", access_type="private")
         session.add(channel)
         await session.flush()
-        session.add(Message(channel_id=channel.id, telegram_message_id=5, message_date=datetime.now(timezone.utc), text="", raw_metadata={}, media_type="document"))
+        session.add(Message(channel_id=channel.id, telegram_message_id=5, message_date=datetime.now(timezone.utc), text="", media_type="document"))
         session.add(MediaFile(channel_id=channel.id, telegram_message_id=5, relative_path="old-media/-1001/5.bin", status="completed"))
         session.add(SyncTask(id="export-test", channel_id=channel.id, task_type="json_export", status="completed", options={}, result_path="old-exports/export-test.json"))
         await session.commit()

@@ -44,12 +44,15 @@ async def item_group_ids(session: AsyncSession, item_id: str) -> list[int]:
     return list((await session.scalars(select(ApiItemGroup.group_id).where(ApiItemGroup.item_id == item_id))).all())
 
 
-async def media_for_message(session: AsyncSession, message: Message) -> MediaFile | None:
-    return await session.scalar(select(MediaFile).where(
-        MediaFile.channel_id == message.channel_id,
-        MediaFile.telegram_message_id == message.telegram_message_id,
+async def media_by_message_ids(session: AsyncSession, channel_id: int, message_ids: list[int]) -> dict[int, MediaFile]:
+    if not message_ids:
+        return {}
+    rows = (await session.scalars(select(MediaFile).where(
+        MediaFile.channel_id == channel_id,
+        MediaFile.telegram_message_id.in_(message_ids),
         MediaFile.status == "completed",
-    ))
+    ))).all()
+    return {media.telegram_message_id: media for media in rows}
 
 
 async def get_api_settings(sessions: async_sessionmaker[AsyncSession]) -> PublicApiSettings:

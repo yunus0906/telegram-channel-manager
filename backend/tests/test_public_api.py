@@ -18,9 +18,9 @@ async def test_reviewed_items_require_group_scoped_credentials(settings):
             await session.flush()
             session.add_all([
                 Message(channel_id=channel.id, telegram_message_id=1,
-                        message_date=datetime(2026, 1, 1, tzinfo=timezone.utc), text="First title\nBody", raw_metadata={}),
+                        message_date=datetime(2026, 1, 1, tzinfo=timezone.utc), text="First title\nBody"),
                 Message(channel_id=channel.id, telegram_message_id=2,
-                        message_date=datetime(2026, 2, 1, tzinfo=timezone.utc), text="Unreviewed", raw_metadata={}),
+                        message_date=datetime(2026, 2, 1, tzinfo=timezone.utc), text="Unreviewed"),
             ])
             await session.commit()
 
@@ -174,7 +174,7 @@ async def test_media_requires_download_and_purge_unpublishes(settings, tmp_path)
             await session.flush()
             session.add(Message(channel_id=channel.id, telegram_message_id=8,
                                 message_date=datetime(2026, 1, 1, tzinfo=timezone.utc),
-                                text="A photo", media_type="photo", raw_metadata={}))
+                                text="A photo", media_type="photo"))
             await session.commit()
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             csrf = (await client.post("/api/v1/auth/login", json={"password": "admin password"})).json()["csrf_token"]
